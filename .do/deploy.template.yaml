@@ -1,0 +1,20 @@
+spec:
+  name: vixel
+  services:
+    - name: vixel
+      dockerfile_path: Dockerfile
+      git:
+        branch: main
+        repo_clone_url: https://github.com/TonPC64/vixel.git
+      http_port: 8080
+      instance_count: 1
+      instance_size_slug: basic-xxs
+      health_check:
+        http_path: /health
+      envs:
+        - key: VIXEL_LOG_FORMAT
+          value: json
+        - key: VIXEL_AUTO_WEBP
+          value: "true"
+        - key: VIXEL_ALLOW_UNSIGNED
+          value: "true"

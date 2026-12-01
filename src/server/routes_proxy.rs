@@ -294,3 +294,59 @@ pub fn parse_proxy_options(
 
     Ok(req)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_proxy_options_grammar() {
+        let mut presets = HashMap::new();
+        presets.insert(
+            "logo".to_string(),
+            WatermarkPreset {
+                text: Some("VIXEL".into()),
+                opacity: 0.5,
+                position: "southeast".into(),
+                scale: 0.05,
+            },
+        );
+
+        let req = parse_proxy_options(
+            "300x200,smart,enlarge,q85,r90,fh,blur:1.5,sharpen:0.8,grayscale,wm:logo,webp",
+            &presets,
+        )
+        .unwrap();
+        assert_eq!(req.quality, Some(85));
+        assert_eq!(req.output_format, OutputFormat::Webp);
+        assert_eq!(req.ops.len(), 7);
+
+        let sq = parse_proxy_options("256,fit", &presets).unwrap();
+        assert_eq!(
+            sq.ops[0],
+            Operation::Resize {
+                width: Some(256),
+                height: Some(256),
+                scale: None,
+                fit: FitMode::Contain,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }
+        );
+
+        let scaled = parse_proxy_options("0.5x", &presets).unwrap();
+        assert_eq!(
+            scaled.ops[0],
+            Operation::Resize {
+                width: None,
+                height: None,
+                scale: Some(0.5),
+                fit: FitMode::Cover,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }
+        );
+
+        assert!(parse_proxy_options("unknown_token", &presets).is_err());
+    }
+}

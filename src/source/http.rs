@@ -263,3 +263,47 @@ impl HttpSource {
         Ok(buf.freeze())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ssrf_ip_filter_blocks_all_reserved_and_mapped_ranges() {
+        let guard = SafeDnsResolver::new(false);
+        for blocked in [
+            "0.0.0.0",
+            "127.0.0.1",
+            "10.0.0.42",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.1.1",
+            "::1",
+            "fe80::1",
+            "fc00::1234",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+        ] {
+            let ip: IpAddr = blocked.parse().unwrap();
+            assert!(
+                !guard.is_ip_allowed(ip),
+                "expected SSRF block for {blocked}"
+            );
+        }
+
+        for public in [
+            "93.184.216.34",
+            "1.1.1.1",
+            "172.32.0.1",
+            "2606:2800:220:1:248:1893:25c8:1946",
+        ] {
+            let ip: IpAddr = public.parse().unwrap();
+            assert!(
+                guard.is_ip_allowed(ip),
+                "expected public IP allowed: {public}"
+            );
+        }
+    }
+}

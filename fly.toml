@@ -1,0 +1,30 @@
+app = "vixel"
+primary_region = "sin"
+
+[build]
+  image = "ghcr.io/tonpc64/vixel:latest"
+
+[env]
+  VIXEL_LOG_FORMAT = "json"
+  VIXEL_AUTO_WEBP = "true"
+  VIXEL_ALLOW_UNSIGNED = "true"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "5s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

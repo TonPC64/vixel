@@ -152,3 +152,36 @@ pub fn find_smart_crop(src: &PixelBuffer, dst_w: u32, dst_h: u32) -> (f64, f64, 
 
     (left.max(0.0), top.max(0.0), crop_w, crop_h)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_smartcrop_focuses_on_high_energy_region() {
+        // 200x100 wide image: flat dark gray everywhere EXCEPT a bright high-contrast warm patch near x=160..195
+        let w = 200u32;
+        let h = 100u32;
+        let mut data = vec![30u8; (w * h * 3) as usize];
+        for y in 20..80u32 {
+            for x in 155..195u32 {
+                let idx = ((y * w + x) * 3) as usize;
+                if (x + y) % 2 == 0 {
+                    data[idx] = 240;
+                    data[idx + 1] = 150;
+                    data[idx + 2] = 90;
+                } else {
+                    data[idx] = 20;
+                    data[idx + 1] = 20;
+                    data[idx + 2] = 20;
+                }
+            }
+        }
+        let buf = PixelBuffer::new(w, h, ChannelLayout::Rgb8, data);
+        let (left, top, cw, ch) = find_smart_crop(&buf, 80, 80);
+        assert_eq!((cw.round() as u32, ch.round() as u32), (100, 100));
+        assert_eq!(top, 0.0);
+        // Should shift strongly right (past center x=50) toward the active subject at x=155..195
+        assert!(left > 75.0, "expected smartcrop left > 75.0, got {left}");
+    }
+}

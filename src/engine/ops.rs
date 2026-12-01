@@ -232,3 +232,36 @@ impl Default for TransformRequest {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_gravity_alignment_offsets() {
+        assert_eq!(Gravity::Center.align_offset(100, 80, 40, 20), (30, 30));
+        assert_eq!(Gravity::NorthWest.align_offset(100, 80, 40, 20), (0, 0));
+        assert_eq!(Gravity::SouthEast.align_offset(100, 80, 40, 20), (60, 60));
+        assert_eq!(Gravity::North.align_offset(100, 80, 40, 20), (30, 0));
+        assert_eq!(Gravity::West.align_offset(100, 80, 40, 20), (0, 30));
+    }
+
+    #[test]
+    fn test_rotation_wrapping_and_validation() {
+        assert_eq!(Rotation::from_degrees(0), Some(Rotation::Deg0));
+        assert_eq!(Rotation::from_degrees(90), Some(Rotation::Deg90));
+        assert_eq!(Rotation::from_degrees(-90), Some(Rotation::Deg270));
+        assert_eq!(Rotation::from_degrees(450), Some(Rotation::Deg90));
+        assert_eq!(Rotation::from_degrees(45), None);
+        assert!(Rotation::Deg90.swaps_axes());
+        assert!(!Rotation::Deg180.swaps_axes());
+    }
+
+    #[test]
+    fn test_format_parsing_and_mime_types() {
+        assert_eq!(OutputFormat::from_name("AUTO"), Some(OutputFormat::Auto));
+        assert_eq!(OutputFormat::from_name("jpg"), Some(OutputFormat::Jpeg));
+        assert_eq!(ResolvedFormat::Avif.mime_type(), "image/avif");
+        assert_eq!(ResolvedFormat::Webp.mime_type(), "image/webp");
+    }
+}

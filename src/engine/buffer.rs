@@ -184,3 +184,53 @@ where
         out
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_channel_layout_promotion_and_alpha_flattening() {
+        let mut l8 = PixelBuffer::new(2, 1, ChannelLayout::L8, vec![50, 200]);
+        assert!(!l8.layout.has_alpha());
+        l8.ensure_rgba8();
+        assert_eq!(l8.layout, ChannelLayout::Rgba8);
+        assert_eq!(l8.data, vec![50, 50, 50, 255, 200, 200, 200, 255]);
+
+        // Transparent RGBA pixel (alpha=0) flattens to white (255,255,255); opaque stays unchanged
+        let mut rgba = PixelBuffer::new(
+            2,
+            1,
+            ChannelLayout::Rgba8,
+            vec![10, 20, 30, 0, 10, 20, 30, 255],
+        );
+        rgba.flatten_alpha_for_opaque_target();
+        assert_eq!(rgba.layout, ChannelLayout::Rgb8);
+        assert_eq!(rgba.data, vec![255, 255, 255, 10, 20, 30]);
+    }
+
+    #[test]
+    fn test_encode_scratch_arena_reuses_and_bounds_oversized_buffers() {
+        let small = encode_with_scratch::<_, ()>(1024, |buf| {
+            buf.extend_from_slice(b"vixel");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(&small[..], b"vixel");
+
+        // Allocate >16 MiB and ensure subsequent call still works cleanly after shrink
+        let _big = encode_with_scratch::<_, ()>(18 * 1024 * 1024, |buf| {
+            buf.extend_from_slice(&[1u8; 64]);
+            Ok(())
+        })
+        .unwrap();
+
+        let after = encode_with_scratch::<_, ()>(512, |buf| {
+            assert!(buf.capacity() <= MAX_SCRATCH_RETENTION_BYTES);
+            buf.extend_from_slice(b"ok");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(&after[..], b"ok");
+    }
+}

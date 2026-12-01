@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: vixel
+    runtime: image
+    image:
+      url: ghcr.io/tonpc64/vixel:latest
+    healthCheckPath: /health
+    envVars:
+      - key: VIXEL_LOG_FORMAT
+        value: json
+      - key: VIXEL_AUTO_WEBP
+        value: "true"
+      - key: VIXEL_ALLOW_UNSIGNED
+        value: "false"
+      - key: VIXEL_HMAC_KEYS
+        generateValue: true

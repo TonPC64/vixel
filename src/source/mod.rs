@@ -148,3 +148,45 @@ impl SourceResolver {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cgroup::SystemResources;
+
+    #[test]
+    fn test_parse_proxy_target_schemes_and_slash_normalization() {
+        let cfg = AppConfig::auto_tuned(&SystemResources::detect());
+        let resolver = SourceResolver::new(&cfg).unwrap();
+
+        // Reverse-proxy collapsed `https:/` -> `https://`
+        match resolver
+            .parse_proxy_target("https:/images.example.com/pic.jpg?v=1")
+            .unwrap()
+        {
+            SourceRef::RemoteUrl(u) => assert_eq!(u, "https://images.example.com/pic.jpg?v=1"),
+            other => panic!("unexpected variant: {other:?}"),
+        }
+
+        // S3 bucket + key
+        match resolver
+            .parse_proxy_target("s3://media-bucket/avatars/u1.png")
+            .unwrap()
+        {
+            SourceRef::S3 { bucket, key } => {
+                assert_eq!(bucket.as_deref(), Some("media-bucket"));
+                assert_eq!(key, "avatars/u1.png");
+            }
+            other => panic!("unexpected variant: {other:?}"),
+        }
+
+        // Local filesystem scheme
+        match resolver
+            .parse_proxy_target("fs:///2026/banner.webp")
+            .unwrap()
+        {
+            SourceRef::LocalFile(p) => assert_eq!(p, "2026/banner.webp"),
+            other => panic!("unexpected variant: {other:?}"),
+        }
+    }
+}

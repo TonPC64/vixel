@@ -179,7 +179,7 @@ impl AppConfig {
         if let Ok(v) = std::env::var("VIXEL_HOST") {
             self.host = v;
         }
-        if let Ok(v) = std::env::var("VIXEL_PORT") {
+        if let Ok(v) = std::env::var("VIXEL_PORT").or_else(|_| std::env::var("PORT")) {
             if let Ok(p) = v.parse() {
                 self.port = p;
             }
@@ -280,5 +280,43 @@ impl AppConfig {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_auto_tuned_container_vs_host_budgets() {
+        let container_sys = SystemResources {
+            host_cpus: 16,
+            cgroup_cpus: Some(2.0),
+            effective_cpus: 2,
+            host_memory_bytes: 32 * 1024 * 1024 * 1024,
+            cgroup_memory_bytes: Some(256 * 1024 * 1024),
+            effective_memory_bytes: 256 * 1024 * 1024,
+            in_container: true,
+            simd_features: vec!["AVX2"],
+        };
+        let cfg = AppConfig::auto_tuned(&container_sys);
+        assert_eq!(cfg.workers, 2);
+        assert_eq!(cfg.l1_cache_bytes, 64 * 1024 * 1024);
+        assert_eq!(cfg.pixel_budget_bytes, 128 * 1024 * 1024);
+
+        let bare_sys = SystemResources {
+            host_cpus: 8,
+            cgroup_cpus: None,
+            effective_cpus: 8,
+            host_memory_bytes: 64 * 1024 * 1024 * 1024,
+            cgroup_memory_bytes: None,
+            effective_memory_bytes: 64 * 1024 * 1024 * 1024,
+            in_container: false,
+            simd_features: vec!["NEON"],
+        };
+        let bare_cfg = AppConfig::auto_tuned(&bare_sys);
+        assert_eq!(bare_cfg.workers, 8);
+        assert_eq!(bare_cfg.l1_cache_bytes, 512 * 1024 * 1024);
+        assert_eq!(bare_cfg.pixel_budget_bytes, 2 * 1024 * 1024 * 1024);
     }
 }

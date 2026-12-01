@@ -99,3 +99,40 @@ pub fn build_image_response(
     // Zero-copy Body::from(Bytes)
     builder.body(Body::from(img.bytes)).unwrap()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_accept_header_negotiation_priority() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::ACCEPT,
+            "text/html,image/avif,image/webp,*/*;q=0.8".parse().unwrap(),
+        );
+        assert_eq!(
+            negotiate_auto_format(&headers, true, true),
+            Some(ResolvedFormat::Avif)
+        );
+        assert_eq!(
+            negotiate_auto_format(&headers, false, true),
+            Some(ResolvedFormat::Webp)
+        );
+        assert_eq!(negotiate_auto_format(&headers, false, false), None);
+    }
+
+    #[test]
+    fn test_if_none_match_and_cache_bypass() {
+        let etag = "\"vx-1234567890abcdef\"";
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::IF_NONE_MATCH,
+            "W/\"vx-1234567890abcdef\", \"other\"".parse().unwrap(),
+        );
+        assert!(matches_if_none_match(&headers, etag));
+
+        headers.insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
+        assert!(should_bypass_cache(&headers, false));
+    }
+}

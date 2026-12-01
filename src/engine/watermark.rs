@@ -304,3 +304,26 @@ fn basic_ascii_5x7(c: char) -> [u8; 7] {
         ],
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_watermark_blends_in_place_without_changing_channel_layout() {
+        let mut buf = PixelBuffer::new(120, 80, ChannelLayout::Rgb8, vec![20u8; 120 * 80 * 3]);
+        apply_text_watermark(
+            &mut buf,
+            "VIXEL",
+            0.85,
+            Gravity::Center,
+            0.2,
+            [255, 255, 255],
+        );
+        assert_eq!(buf.layout, ChannelLayout::Rgb8);
+        assert!(
+            buf.data.iter().any(|&v| v > 20),
+            "watermark should modify target pixels"
+        );
+    }
+}

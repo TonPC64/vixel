@@ -1,8 +1,12 @@
 target/
 .git/
 .github/
+.do/
 docs/
 benchmarks/
 cache-data/
+render.yaml
+railway.json
+fly.toml
 **/*.md
 !README.md

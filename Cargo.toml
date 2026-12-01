@@ -36,7 +36,7 @@ kamadak-exif = "0.5"
 
 # Caching & Storage (Pure Rust)
 moka = { version = "0.12", features = ["future"] }
-opendal = { version = "0.52", default-features = false, features = ["services-fs", "services-s3", "services-gcs", "services-redis"] }
+opendal = { version = "0.52", default-features = false, features = ["services-fs", "services-s3", "services-redis"] }
 
 # HTTP Source & Security
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "http2"] }

@@ -130,3 +130,76 @@ pub fn estimate_resize_dims(
 
     (tw.max(1), th.max(1))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::ops::{FitMode, Gravity, OutputFormat};
+
+    #[test]
+    fn test_planner_idct_hint_and_exif_axis_swap() {
+        let meta = ImageMetadata {
+            width: 6000,
+            height: 4000,
+            format: ResolvedFormat::Jpeg,
+            channels: 3,
+            has_alpha: false,
+            orientation: 6, // 90° CW -> oriented is 4000x6000
+            space: "srgb",
+        };
+        let req = TransformRequest {
+            ops: vec![Operation::Resize {
+                width: Some(300),
+                height: Some(200),
+                scale: None,
+                fit: FitMode::Cover,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }],
+            output_format: OutputFormat::Jpeg,
+            quality: Some(80),
+            strip_metadata: true,
+            auto_orient: true,
+        };
+
+        let plan = build_plan(&meta, &req, ResolvedFormat::Jpeg, 82);
+        // Oriented target is 300x200 -> un-oriented JPEG grid target is 200x300 -> 2x Nyquist = (400, 600)
+        assert_eq!(plan.idct_scale_hint, Some((400, 600)));
+        assert!(plan.apply_exif_before_ops);
+        assert!(plan.estimated_peak_bytes < 5 * 1024 * 1024);
+    }
+
+    #[test]
+    fn test_planner_disables_idct_when_extract_is_first() {
+        let meta = ImageMetadata {
+            width: 6000,
+            height: 4000,
+            format: ResolvedFormat::Jpeg,
+            channels: 3,
+            has_alpha: false,
+            orientation: 1,
+            space: "srgb",
+        };
+        let req = TransformRequest {
+            ops: vec![
+                Operation::Extract {
+                    left: 100,
+                    top: 100,
+                    width: 800,
+                    height: 600,
+                },
+                Operation::Resize {
+                    width: Some(200),
+                    height: Some(150),
+                    scale: None,
+                    fit: FitMode::Cover,
+                    gravity: Gravity::Center,
+                    enlarge: false,
+                },
+            ],
+            ..Default::default()
+        };
+        let plan = build_plan(&meta, &req, ResolvedFormat::Jpeg, 82);
+        assert_eq!(plan.idct_scale_hint, None);
+    }
+}

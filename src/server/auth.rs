@@ -116,3 +116,51 @@ fn decode_signature_bytes(sig: &str) -> Option<Vec<u8>> {
         .or_else(|_| hex::decode(sig))
         .ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cgroup::SystemResources;
+
+    #[test]
+    fn test_hmac_sign_verify_and_key_rotation() {
+        let mut cfg = AppConfig::auto_tuned(&SystemResources::detect());
+        cfg.hmac_keys = vec!["new-primary-key".into(), "old-rollover-key".into()];
+        cfg.allow_unsigned = false;
+        let guard = SecurityGuard::new(&cfg);
+
+        let payload = "300x200,smart/https://images.example.com/hero.jpg";
+        let sig_new = SecurityGuard::sign_path("new-primary-key", payload);
+        let sig_old = SecurityGuard::sign_path("old-rollover-key", payload);
+
+        assert!(guard.verify_proxy_signature(&sig_new, payload).is_ok());
+        assert!(guard.verify_proxy_signature(&sig_old, payload).is_ok());
+        assert!(guard.verify_proxy_signature("unsafe", payload).is_err());
+        assert!(
+            guard
+                .verify_proxy_signature(&sig_new, "400x400/https://images.example.com/hero.jpg")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn test_api_key_header_and_bearer_token() {
+        let mut cfg = AppConfig::auto_tuned(&SystemResources::detect());
+        cfg.api_keys = vec!["svc-token-123".into()];
+        let guard = SecurityGuard::new(&cfg);
+
+        let empty = HeaderMap::new();
+        assert!(guard.verify_api_key(&empty).is_err());
+
+        let mut h1 = HeaderMap::new();
+        h1.insert("x-api-key", "svc-token-123".parse().unwrap());
+        assert!(guard.verify_api_key(&h1).is_ok());
+
+        let mut h2 = HeaderMap::new();
+        h2.insert(
+            http::header::AUTHORIZATION,
+            "Bearer svc-token-123".parse().unwrap(),
+        );
+        assert!(guard.verify_api_key(&h2).is_ok());
+    }
+}

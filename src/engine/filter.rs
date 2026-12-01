@@ -296,3 +296,58 @@ pub fn sharpen(src: PixelBuffer, sigma: f32) -> PixelBuffer {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_rgb_3x2() -> PixelBuffer {
+        PixelBuffer::new(
+            3,
+            2,
+            ChannelLayout::Rgb8,
+            vec![
+                1, 2, 3, 4, 5, 6, 7, 8, 9, // row 0
+                10, 11, 12, 13, 14, 15, 16, 17, 18, // row 1
+            ],
+        )
+    }
+
+    #[test]
+    fn test_rotations_and_flips_preserve_exact_pixels_on_roundtrip() {
+        let orig = sample_rgb_3x2();
+
+        let mut r90 = orig.clone();
+        for _ in 0..4 {
+            r90 = rotate_90(r90);
+        }
+        assert_eq!((r90.width, r90.height), (orig.width, orig.height));
+        assert_eq!(r90.data, orig.data);
+
+        let r90_then_270 = rotate_270(rotate_90(orig.clone()));
+        assert_eq!(r90_then_270.data, orig.data);
+
+        let mut r180 = orig.clone();
+        rotate_180_inplace(&mut r180);
+        rotate_180_inplace(&mut r180);
+        assert_eq!(r180.data, orig.data);
+
+        let mut fh = orig.clone();
+        flip_horizontal_inplace(&mut fh);
+        flip_horizontal_inplace(&mut fh);
+        assert_eq!(fh.data, orig.data);
+
+        let mut fv = orig.clone();
+        flip_vertical_inplace(&mut fv);
+        flip_vertical_inplace(&mut fv);
+        assert_eq!(fv.data, orig.data);
+    }
+
+    #[test]
+    fn test_grayscale_preserves_alpha_as_la8() {
+        let rgba = PixelBuffer::new(1, 1, ChannelLayout::Rgba8, vec![255, 255, 255, 128]);
+        let gray = grayscale(rgba);
+        assert_eq!(gray.layout, ChannelLayout::La8);
+        assert_eq!(gray.data, vec![255, 128]);
+    }
+}

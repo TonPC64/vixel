@@ -1,8 +1,96 @@
 # vixel
 
+[![CI](https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
+[![Release](https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg)](https://github.com/TonPC64/vixel/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
+
 Fast, low-memory HTTP image processing server, signed CDN proxy, and CLI written in 100% pure Rust.
 
 `vixel` runs with zero C/C++ codec or TLS dependencies (`libvips`, `ImageMagick`, and `OpenSSL` free) inside a **14.9 MB** non-root Distroless container image published natively for **`linux/amd64`** and **`linux/arm64`**.
+
+---
+
+## Try in 10 Seconds with Docker
+
+Start `vixel` locally with a single command (automatically pulls `linux/amd64` or `linux/arm64` for your machine):
+
+```bash
+docker run -d --name vixel -p 8080:8080 ghcr.io/tonpc64/vixel:latest
+```
+
+Now test it immediately in your browser or terminal:
+
+```bash
+# 1. Resize & smart-crop any remote image on the fly (auto-serves WebP to browsers)
+open "http://localhost:8080/px/unsafe/400x300,smart/https://picsum.photos/id/1025/1600/1200.jpg"
+
+# 2. Upload & convert a local image file to WebP
+curl -X POST "http://localhost:8080/resize?width=400&type=webp" \
+  --data-binary @photo.jpg -o thumb.webp
+
+# 3. Inspect live worker pool, memory budget, and SIMD status
+curl -s http://localhost:8080/health | jq
+```
+
+### Common Docker Recipes
+
+**Serve & resize images from a local folder:**
+```bash
+docker run -d --name vixel \
+  -p 8080:8080 \
+  -v "$PWD/images:/images:ro" \
+  -e VIXEL_FS_ROOT="/images" \
+  ghcr.io/tonpc64/vixel:latest
+
+# Fetch /images/banner.jpg resized to 600x400:
+curl "http://localhost:8080/px/unsafe/600x400,fit/fs:///banner.jpg" -o banner-small.jpg
+```
+
+**Production setup (HMAC-signed URLs + domain allowlist + memory cap):**
+```bash
+# 1. Start locked-down container (unsigned URLs automatically disabled when VIXEL_HMAC_KEYS is set)
+docker run -d --name vixel \
+  -p 8080:8080 \
+  --cpus="2" --memory="512m" \
+  -e VIXEL_HMAC_KEYS="my-production-secret" \
+  -e VIXEL_ALLOWED_HOSTS="*.example.com,images.unsplash.com" \
+  -e VIXEL_AUTO_WEBP="true" \
+  --restart unless-stopped \
+  ghcr.io/tonpc64/vixel:latest
+
+# 2. Generate a signed URL using the container itself (no local CLI install needed)
+docker run --rm ghcr.io/tonpc64/vixel:latest \
+  sign --key my-production-secret "400x300,smart,q85/https://images.unsplash.com/photo-1"
+```
+
+---
+
+## One-Click Cloud Deploy
+
+`vixel` respects `PORT` out of the box, boots in `<10 ms`, and ships a **14.9 MB** image—making it ideal for serverless scale-to-zero and PaaS platforms:
+
+| Platform | Deploy | Notes |
+| :--- | :--- | :--- |
+| **Render** | [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/TonPC64/vixel) | Uses [`render.yaml`](render.yaml) prebuilt GHCR image + auto-generated `VIXEL_HMAC_KEYS` |
+| **Google Cloud Run** | [![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/TonPC64/vixel) | Scale-to-zero serverless container (`PORT` auto-detected) |
+| **Railway** | [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template?template=https://github.com/TonPC64/vixel) | Configured via [`railway.json`](railway.json) with `/health` probe |
+| **DigitalOcean** | [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/TonPC64/vixel/tree/main) | Configured via [`.do/deploy.template.yaml`](.do/deploy.template.yaml) |
+
+Or deploy in one CLI command to **Google Cloud Run** or **Fly.io**:
+
+```bash
+# Google Cloud Run (deploys prebuilt 14.9 MB image in ~10 seconds)
+gcloud run deploy vixel \
+  --image ghcr.io/tonpc64/vixel:latest \
+  --allow-unauthenticated \
+  --port 8080 \
+  --memory 512Mi
+
+# Fly.io (uses included fly.toml with scale-to-zero auto_stop_machines)
+fly launch --copy-config --yes
+```
+
+> **GHCR Package Visibility:** Make sure `ghcr.io/tonpc64/vixel` package visibility is set to **Public** in GitHub Package Settings so cloud providers can pull `ghcr.io/tonpc64/vixel:latest` without registry credentials.
 
 ---
 
@@ -22,31 +110,26 @@ Full methodology, Criterion microbenchmarks, and raw latency percentiles are in 
 
 ---
 
-## Installation
+## Other Installation Methods
 
 ### 1. Prebuilt Release Binary (Linux, macOS, Windows)
 
 Download standalone archives (with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/TonPC64/vixel/releases):
 
-**Linux (`x86_64` static `musl` — works on any Linux distro, zero libc dependencies):**
 ```bash
+# Linux x86_64 (static musl — works on any Linux distro, zero libc dependencies)
 curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-x86_64-musl.tar.gz | tar -xz
 sudo install -m 755 vixel-linux-x86_64-musl/vixel /usr/local/bin/vixel
-```
 
-**Linux (`arm64` / AWS Graviton / Raspberry Pi):**
-```bash
+# Linux arm64 (AWS Graviton / Raspberry Pi)
 curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-aarch64.tar.gz | tar -xz
 sudo install -m 755 vixel-linux-aarch64/vixel /usr/local/bin/vixel
-```
 
-**macOS (Apple Silicon `aarch64` or Intel `x86_64`):**
-```bash
-# Apple Silicon (M1/M2/M3/M4)
+# macOS Apple Silicon (M1/M2/M3/M4)
 curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-macos-aarch64.tar.gz | tar -xz
 sudo install -m 755 vixel-macos-aarch64/vixel /usr/local/bin/vixel
 
-# Intel Mac
+# macOS Intel (x86_64)
 curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-macos-x86_64.tar.gz | tar -xz
 sudo install -m 755 vixel-macos-x86_64/vixel /usr/local/bin/vixel
 ```
@@ -57,8 +140,6 @@ Invoke-WebRequest -Uri "https://github.com/TonPC64/vixel/releases/latest/downloa
 Expand-Archive vixel.zip -DestinationPath .
 .\vixel-windows-x86_64\vixel.exe doctor
 ```
-
----
 
 ### 2. Install from Git / Source
 
@@ -75,45 +156,17 @@ cargo build --release
 ./target/release/vixel serve --port 8080
 ```
 
----
-
-### 3. Docker (`linux/amd64` & `linux/arm64` Multi-Platform)
-
-Official GHCR manifests include both **`linux/amd64`** (x86-64 AVX2) and **`linux/arm64`** (ARMv8 NEON / AWS Graviton / Apple Silicon):
+### 3. Multi-Platform Docker Buildx & Compose
 
 ```bash
-# Docker automatically selects linux/amd64 or linux/arm64 for your host
-docker run -d --name vixel \
-  -p 8080:8080 \
-  --cpus="2" --memory="512m" \
-  -e VIXEL_HMAC_KEYS="my-primary-secret" \
-  -e VIXEL_AUTO_WEBP="true" \
-  ghcr.io/tonpc64/vixel:latest
-```
-
-Pin a specific version or target architecture explicitly:
-
-```bash
-# Pin release version
-docker pull ghcr.io/tonpc64/vixel:0.1.0
-
-# Force architecture explicitly if needed
+# Pull explicit platform if needed
 docker pull --platform linux/amd64 ghcr.io/tonpc64/vixel:latest
 docker pull --platform linux/arm64 ghcr.io/tonpc64/vixel:latest
-```
 
-Build and push your own multi-platform image with Docker Buildx:
+# Build and push your own multi-platform image
+docker buildx build --platform linux/amd64,linux/arm64 -t your-registry/vixel:custom --push .
 
-```bash
-docker buildx build \
-  --platform linux/amd64,linux/arm64 \
-  -t your-registry/vixel:custom \
-  --push .
-```
-
-Or run the included Compose stack (with optional Redis L2 cache and MinIO S3 storage via `--profile full`):
-
-```bash
+# Run Docker Compose stack (add --profile full for Redis L2 cache + MinIO S3 storage)
 docker compose up -d
 ```
 
@@ -188,17 +241,6 @@ vixel process input.jpg -o output.webp --width 800 --height 600 --fit smart -q 8
 
 # Built-in async HTTP load & latency benchmark tool
 vixel bench --url "http://localhost:8080/px/unsafe/300x200/https://..." -c 64 -d 10
-```
-
----
-
-## Reproducing Benchmarks
-
-```bash
-cargo test --test heap_profile_test -- --nocapture
-cargo bench --bench engine_bench
-./benchmarks/run_shootout.sh
-python3 ./benchmarks/generate_charts.py
 ```
 
 ## License
