@@ -22,6 +22,8 @@ jobs:
           curl -fsSL "https://picsum.photos/id/1015/4000/3000.jpg" -o /tmp/photos/photo_12mp.jpg
           curl -fsSL "https://picsum.photos/id/1025/1920/1080.jpg" -o /tmp/photos/photo_1080p.jpg
       - name: Stage profile
+        env:
+          RAYON_NUM_THREADS: "1"
         run: |
           lscpu | grep -E "Model name|^CPU\(s\)"
           cargo run --release --locked --example stage_profile -- \

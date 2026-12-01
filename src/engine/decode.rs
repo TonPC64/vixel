@@ -2,8 +2,10 @@ use crate::engine::buffer::{ChannelLayout, PixelBuffer};
 use crate::engine::ops::ResolvedFormat;
 use crate::error::AppError;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
+use libjpeg_turbo_rs::{DecodeLimits, ScalingFactor};
 use serde::Serialize;
 use std::io::Cursor;
+use zune_core::options::DecoderOptions;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ImageMetadata {
@@ -148,10 +150,7 @@ fn read_exif_orientation(bytes: &[u8]) -> Option<u8> {
     }
 }
 
-/// Decodes source bytes using the optimal memory/SIMD path:
-/// 1. JPEG with `idct_scale_hint`: `jpeg-decoder` 1/2, 1/4, or 1/8 IDCT block scaling (up to 64x less RAM)
-/// 2. JPEG 1:1 / <2x downscale: `zune-jpeg` AVX2/NEON SIMD native L8/RGB8 decode
-/// 3. PNG/WebP/GIF/TIFF: `image::ImageReader` with strict memory `Limits` preserving native channel count
+/// Decodes JPEGs with optional IDCT scaling and preserves the native channel layout.
 pub fn decode_pixels(
     bytes: &[u8],
     meta: &ImageMetadata,
@@ -159,8 +158,24 @@ pub fn decode_pixels(
     max_alloc_bytes: u64,
 ) -> Result<PixelBuffer, AppError> {
     if meta.format == ResolvedFormat::Jpeg {
+        let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+        let header = decoder.read_info();
+        if let Some(buf) = decoder
+            .info()
+            .filter(|info| {
+                header.is_ok()
+                    && info.pixel_format == jpeg_decoder::PixelFormat::RGB24
+                    && info.coding_process == jpeg_decoder::CodingProcess::DctProgressive
+            })
+            .and_then(|_| {
+                try_decode_progressive_jpeg(bytes, meta, idct_scale_hint, max_alloc_bytes)
+            })
+        {
+            return Ok(buf);
+        }
         if let Some((req_w, req_h)) = idct_scale_hint {
-            return decode_jpeg_scaled_idct(bytes, req_w, req_h);
+            header.map_err(|e| AppError::Processing(format!("jpeg header error: {e}")))?;
+            return decode_jpeg_scaled_idct(decoder, req_w, req_h);
         }
         return decode_jpeg_simd(bytes, meta.channels == 1);
     }
@@ -180,12 +195,52 @@ pub fn decode_pixels(
     Ok(dynamic_image_to_native_buffer(dyn_img))
 }
 
-fn decode_jpeg_scaled_idct(bytes: &[u8], req_w: u16, req_h: u16) -> Result<PixelBuffer, AppError> {
-    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
-    decoder
-        .read_info()
-        .map_err(|e| AppError::Processing(format!("jpeg header error: {e}")))?;
+fn try_decode_progressive_jpeg(
+    bytes: &[u8],
+    meta: &ImageMetadata,
+    hint: Option<(u16, u16)>,
+    max_alloc_bytes: u64,
+) -> Option<PixelBuffer> {
+    let max_pixels = u64::from(meta.width) * u64::from(meta.height);
+    // Skip scanning when the decoder's estimate already exceeds the budget: 3 RGB, 3 plane, and 6 coefficient bytes per pixel.
+    if max_pixels > max_alloc_bytes / 12 {
+        return None;
+    }
+    let limits = DecodeLimits {
+        max_width: meta.width as usize,
+        max_height: meta.height as usize,
+        max_pixels,
+        max_scans: DecoderOptions::default().jpeg_get_max_scans(),
+        max_memory: Some(max_alloc_bytes),
+    };
+    let mut decoder = libjpeg_turbo_rs::Decoder::new_with_limits(bytes, limits).ok()?;
+    decoder.set_output_format(libjpeg_turbo_rs::PixelFormat::Rgb);
+    if let Some((req_w, req_h)) = hint {
+        // Match jpeg-decoder's smallest IDCT scale that satisfies either axis.
+        for denominator in [8, 4, 2] {
+            let scale = ScalingFactor::try_new(1, denominator).ok()?;
+            if scale.scale_dim(meta.width as usize) >= usize::from(req_w.max(1))
+                || scale.scale_dim(meta.height as usize) >= usize::from(req_h.max(1))
+            {
+                decoder.set_scale(scale);
+                break;
+            }
+        }
+    }
+    let image = decoder.decode_image().ok()?;
+    Some(PixelBuffer::new(
+        image.width as u32,
+        image.height as u32,
+        ChannelLayout::Rgb8,
+        image.data,
+    ))
+}
 
+fn decode_jpeg_scaled_idct(
+    mut decoder: jpeg_decoder::Decoder<Cursor<&[u8]>>,
+    req_w: u16,
+    req_h: u16,
+) -> Result<PixelBuffer, AppError> {
     let (scaled_w, scaled_h) = decoder
         .scale(req_w.max(1), req_h.max(1))
         .map_err(|e| AppError::Processing(format!("jpeg IDCT scale error: {e}")))?;
@@ -230,7 +285,6 @@ fn decode_jpeg_scaled_idct(bytes: &[u8], req_w: u16, req_h: u16) -> Result<Pixel
 
 fn decode_jpeg_simd(bytes: &[u8], is_luma: bool) -> Result<PixelBuffer, AppError> {
     use zune_core::colorspace::ColorSpace;
-    use zune_core::options::DecoderOptions;
 
     let out_cs = if is_luma {
         ColorSpace::Luma
@@ -279,5 +333,54 @@ fn dynamic_image_to_native_buffer(img: DynamicImage) -> PixelBuffer {
                 PixelBuffer::new(w, h, ChannelLayout::Rgb8, other.into_rgb8().into_raw())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progressive_rgb_preserves_idct_dimensions_and_budget_fallback() {
+        let (width, height) = (81u16, 65u16);
+        let mut jpeg = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut jpeg, 82);
+        encoder.set_progressive(true);
+        encoder
+            .encode(
+                &[128; 81 * 65 * 3],
+                width,
+                height,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .unwrap();
+        let meta = sniff_header(&jpeg, 1024, 1024 * 1024).unwrap();
+        let budget = 1024 * 1024;
+        for (hint, dims) in [
+            (None, (81, 65)),
+            (Some((100, 9)), (11, 9)),
+            (Some((21, 18)), (21, 17)),
+            (Some((22, 18)), (41, 33)),
+            (Some((42, 34)), (81, 65)),
+        ] {
+            let fast = try_decode_progressive_jpeg(&jpeg, &meta, hint, budget).unwrap();
+            let decoded = decode_pixels(&jpeg, &meta, hint, budget).unwrap();
+            assert_eq!((decoded.width, decoded.height), dims);
+            assert_eq!(decoded.layout, ChannelLayout::Rgb8);
+            assert_eq!(decoded.data, fast.data);
+            assert!(decoded.data.iter().all(|&sample| sample == 128));
+        }
+
+        let hint = (21, 18);
+        assert!(try_decode_progressive_jpeg(&jpeg, &meta, Some(hint), 1024).is_none());
+        let decoded = decode_pixels(&jpeg, &meta, Some(hint), 1024).unwrap();
+        let fallback = decode_jpeg_scaled_idct(
+            jpeg_decoder::Decoder::new(Cursor::new(&jpeg)),
+            hint.0,
+            hint.1,
+        )
+        .unwrap();
+        assert_eq!((decoded.width, decoded.height), (21, 17));
+        assert_eq!(decoded.data, fallback.data);
     }
 }

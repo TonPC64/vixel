@@ -1,6 +1,6 @@
 //! Single-thread per-stage timing for the JPEG -> JPEG resize path on real photos.
 //!
-//! Usage: cargo run --release --example stage_profile -- <photo.jpg> <target_w> <target_h> [...]
+//! Usage: RAYON_NUM_THREADS=1 cargo run --release --example stage_profile -- <photo.jpg> <target_w> <target_h> [...]
 
 use std::io::Cursor;
 use std::time::{Duration, Instant};
@@ -32,7 +32,7 @@ fn mean_ms<T>(mut f: impl FnMut() -> T) -> f64 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args.len() % 3 != 0 {
+    if args.is_empty() || !args.len().is_multiple_of(3) {
         eprintln!("usage: stage_profile <photo.jpg> <target_w> <target_h> [...]");
         std::process::exit(2);
     }
@@ -62,8 +62,12 @@ fn main() {
 
         // Decoders
         row(
-            "decode: zune-jpeg full-res (current default for <4x shrink)",
+            "decode: engine full-res",
             mean_ms(|| decode_pixels(&bytes, &meta, None, max_alloc).unwrap()),
+        );
+        row(
+            "decode: zune-jpeg full-res",
+            mean_ms(|| zune_jpeg::JpegDecoder::new(&bytes).decode().unwrap()),
         );
         row(
             "decode: jpeg-decoder full-res",
@@ -73,14 +77,24 @@ fn main() {
             }),
         );
         for (label, mult) in [("1x target", 1u32), ("2x target (current planner)", 2u32)] {
-            let hint = Some(((tw * mult).min(65535) as u16, (th * mult).min(65535) as u16));
+            let rw = tw.saturating_mul(mult).clamp(1, u16::MAX as u32) as u16;
+            let rh = th.saturating_mul(mult).clamp(1, u16::MAX as u32) as u16;
+            let hint = Some((rw, rh));
             let buf = decode_pixels(&bytes, &meta, hint, max_alloc).unwrap();
             row(
                 &format!(
-                    "decode: jpeg-decoder IDCT-scaled hint {label} -> {}x{}",
+                    "decode: engine IDCT-scaled hint {label} -> {}x{}",
                     buf.width, buf.height
                 ),
                 mean_ms(|| decode_pixels(&bytes, &meta, hint, max_alloc).unwrap()),
+            );
+            row(
+                &format!("decode: jpeg-decoder IDCT-scaled hint {label}"),
+                mean_ms(|| {
+                    let mut d = jpeg_decoder::Decoder::new(Cursor::new(&bytes[..]));
+                    d.scale(rw, rh).unwrap();
+                    d.decode().unwrap()
+                }),
             );
         }
 

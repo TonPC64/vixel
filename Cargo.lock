@@ -1643,6 +1643,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "libjpeg-turbo-rs"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28db3fb0ca18ac61f71c79b36bfc598cc8806bff605e0dbef768f97b1fc0c5bc"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "libmimalloc-sys"
 version = "0.1.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3585,6 +3594,7 @@ dependencies = [
  "jpeg-decoder",
  "jpeg-encoder",
  "kamadak-exif",
+ "libjpeg-turbo-rs",
  "metrics",
  "metrics-exporter-prometheus",
  "mimalloc",

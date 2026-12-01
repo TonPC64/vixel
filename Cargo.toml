@@ -26,6 +26,7 @@ futures-util = "0.3"
 # Pure-Rust Image Engine (SIMD + Shrink-on-Decode)
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico"] }
 jpeg-decoder = "0.3"
+libjpeg-turbo-rs = "0.10"
 zune-jpeg = "0.4"
 zune-core = "0.4"
 fast_image_resize = "5"
