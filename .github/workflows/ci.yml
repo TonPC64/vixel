@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install nasm for rav1e x86_64 SIMD assembly
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

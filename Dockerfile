@@ -4,6 +4,11 @@ FROM rust:slim-bookworm AS builder
 ARG TARGETARCH
 WORKDIR /app
 
+# Install nasm for rav1e x86_64 AVX2/AVX-512 assembly routines (zero impact on final distroless image)
+RUN if [ "$TARGETARCH" = "amd64" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends nasm && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # Cache crate dependencies separately from application source
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir -p src benches && \
@@ -25,7 +30,7 @@ RUN touch src/main.rs src/lib.rs && \
     fi && \
     cargo build --release --bin vixel
 
-# Ultra-minimal non-root Distroless runtime (~18-22 MB total image, zero shell/C-codec CVEs)
+# Ultra-minimal non-root Distroless runtime (~20 MB total image, zero shell/C-codec CVEs)
 FROM gcr.io/distroless/cc-debian12:nonroot
 
 COPY --from=builder /app/target/release/vixel /usr/local/bin/vixel
