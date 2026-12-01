@@ -1,4 +1,6 @@
-.PHONY: build release wasm test clippy fmt bench docker-build docker-build-alpine shootout
+.PHONY: build release wasm wasm-npm test clippy fmt bench docker-build docker-build-alpine shootout
+
+NPM_VERSION ?= $(shell cargo pkgid --locked | sed 's/.*\#//')
 
 build:
 	cargo build
@@ -9,6 +11,13 @@ release:
 wasm:
 	CARGO_PROFILE_RELEASE_STRIP=none cargo rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib
 	wasm-bindgen --target web --out-dir target/vixel-web target/wasm32-unknown-unknown/release/vixel.wasm
+
+wasm-npm: wasm
+	mkdir -p target/vixel-npm
+	cp npm/package.json LICENSE target/vixel-web/vixel* target/vixel-npm/
+	cp docs/wasm.md target/vixel-npm/README.md
+	npm --prefix target/vixel-npm version "$(NPM_VERSION)" --no-git-tag-version --allow-same-version
+	npm pack ./target/vixel-npm --pack-destination target
 
 test:
 	cargo test --all-targets

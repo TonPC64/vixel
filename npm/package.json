@@ -1,0 +1,17 @@
+{
+  "name": "@tonpc64/vixel-wasm",
+  "description": "Resize and convert images in the browser with Vixel WebAssembly",
+  "type": "module",
+  "main": "./vixel.js",
+  "types": "./vixel.d.ts",
+  "files": ["vixel.js", "vixel.d.ts", "vixel_bg.wasm", "vixel_bg.wasm.d.ts"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TonPC64/vixel.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

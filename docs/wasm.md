@@ -2,6 +2,23 @@
 
 Use Vixel's WebAssembly module to resize and convert local images in a modern browser. The browser reads the file and runs the transformation locally.
 
+## Install with npm
+
+Once the package is published, add it to your frontend project.
+
+```sh
+npm install @tonpc64/vixel-wasm
+```
+
+In your browser code, initialize the module before calling `resize`. See the example below for reading a file and downloading the result.
+
+```js
+import init, { resize } from "@tonpc64/vixel-wasm";
+
+await init();
+const output = resize(input, 800, 600, "webp");
+```
+
 ## Get the browser bundle
 
 Download and extract `vixel-web.tar.gz`. The `vixel-web/` directory contains the JavaScript module, the `.wasm` binary, and TypeScript declarations. [Download the browser bundle](https://github.com/TonPC64/vixel/releases/latest/download/vixel-web.tar.gz)
@@ -89,4 +106,14 @@ After calling `await init()` once, pass a `Uint8Array` to `resize(input, maxWidt
 
 The module reads JPEG, PNG, WebP, GIF, TIFF, BMP, and ICO. It writes JPEG, PNG, lossless WebP, GIF, and TIFF. Animated inputs produce a still image. Input limits are 32 MiB, 24 megapixels, and 8192 pixels per side. Run `resize` in a Web Worker to keep the page responsive while processing large files.
 
-To retrieve source metadata, use `vixel img info` or call the server's `/info` endpoint. [CLI metadata](cli.md#inspect-an-image) · [Server metadata](server.md#inspect-image-metadata)
+To retrieve source metadata, use `vixel img info` or call the server's `/info` endpoint. [CLI metadata](https://github.com/TonPC64/vixel/blob/main/docs/cli.md#inspect-an-image) · [Server metadata](https://github.com/TonPC64/vixel/blob/main/docs/server.md#inspect-image-metadata)
+
+## Publish the npm package
+
+For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.2.0`, run the following command.
+
+```sh
+npm publish ./target/tonpc64-vixel-wasm-0.2.0.tgz --access public
+```
+
+In the npm package settings, add a GitHub Actions trusted publisher for owner `TonPC64`, repository `vixel`, and workflow `release.yml`. Allow `npm publish` and leave the environment field empty. Subsequent GitHub releases publish the matching version to npm. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)

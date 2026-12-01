@@ -130,6 +130,8 @@ jobs:
   build-web:
     name: Build Browser WebAssembly Bundle
     runs-on: ubuntu-latest
+    outputs:
+      npm-artifact: ${{ steps.npm-artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -150,10 +152,21 @@ jobs:
         if: steps.bindgen.outcome == 'success'
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - uses: actions/setup-node@v6
+        if: hashFiles('npm/package.json') != ''
+        with:
+          node-version: "24"
+          package-manager-cache: false
       - name: Package the browser module
         if: steps.bindgen.outcome == 'success'
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          make wasm
+          if [ -f npm/package.json ]; then
+            make wasm-npm NPM_VERSION="${RELEASE_TAG#v}"
+          else
+            make wasm
+          fi
           cp LICENSE target/vixel-web/
           tar -C target -czf vixel-web.tar.gz vixel-web
       - uses: actions/upload-artifact@v7
@@ -161,6 +174,14 @@ jobs:
         with:
           name: bin-vixel-web
           path: vixel-web.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        id: npm-artifact
+        if: steps.bindgen.outcome == 'success' && hashFiles('npm/package.json') != ''
+        with:
+          name: npm-vixel-wasm
+          path: target/tonpc64-vixel-wasm-*.tgz
           if-no-files-found: error
           retention-days: 3
 
@@ -425,3 +446,42 @@ jobs:
               --generate-notes \
               --notes "$NOTES_HEADER"
           fi
+
+  publish-npm:
+    name: Publish Browser Package to npm
+    needs: [build-web, github-release]
+    if: needs.build-web.outputs.npm-artifact != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-vixel-wasm
+      - name: Publish the release version
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          if versions=$(npm view @tonpc64/vixel-wasm versions --json 2>/dev/null); then
+            if jq -e --arg version "$version" '[.] | flatten | index($version) != null' <<< "$versions" >/dev/null; then
+              echo "@tonpc64/vixel-wasm@$version is already published."
+              exit 0
+            fi
+          elif jq -e '.error.code == "E404"' <<< "$versions" >/dev/null; then
+            echo "::notice::Publish @tonpc64/vixel-wasm once and configure npm Trusted Publishing to enable CI releases."
+            exit 0
+          else
+            printf '%s\n' "$versions" >&2
+            exit 1
+          fi
+          tag=latest
+          if [[ "$version" == *-* ]]; then
+            tag=next
+          fi
+          npm publish "./tonpc64-vixel-wasm-$version.tgz" --tag "$tag"

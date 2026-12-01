@@ -57,8 +57,9 @@ jobs:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - name: Build and test the browser module
         run: |
-          make wasm
+          make wasm-npm
           node tests/wasm_smoke.mjs
+          npm publish --dry-run ./target/tonpc64-vixel-wasm-*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: vixel-web
