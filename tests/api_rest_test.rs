@@ -2,6 +2,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use image::{ImageBuffer, Rgb};
+use std::process::Command;
 use tower::ServiceExt;
 use vixel::cgroup::SystemResources;
 use vixel::config::AppConfig;
@@ -65,6 +66,20 @@ async fn test_rest_upload_multipart_pipeline_and_info() {
     assert_eq!(info_json["type"], "jpeg");
     assert_eq!(info_json["channels"], 3);
     assert_eq!(info_json["hasAlpha"], false);
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("sample.jpg");
+    std::fs::write(&input, &sample).unwrap();
+    let cli_info = Command::new(env!("CARGO_BIN_EXE_vixel"))
+        .args(["img", "info"])
+        .arg(input)
+        .output()
+        .unwrap();
+    assert!(cli_info.status.success(), "{:?}", cli_info);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&cli_info.stdout).unwrap(),
+        info_json
+    );
 
     // 3. POST /crop via multipart/form-data
     let boundary = "----VixelBoundary98765";

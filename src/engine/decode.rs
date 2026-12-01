@@ -18,6 +18,32 @@ pub struct ImageMetadata {
     pub space: &'static str,
 }
 
+#[derive(Debug, Serialize)]
+pub struct ImageInfo {
+    pub width: u32,
+    pub height: u32,
+    pub r#type: &'static str,
+    pub space: &'static str,
+    #[serde(rename = "hasAlpha")]
+    pub has_alpha: bool,
+    pub channels: u8,
+    pub orientation: u8,
+}
+
+impl From<ImageMetadata> for ImageInfo {
+    fn from(meta: ImageMetadata) -> Self {
+        Self {
+            width: meta.width,
+            height: meta.height,
+            r#type: meta.format.as_str(),
+            space: meta.space,
+            has_alpha: meta.has_alpha,
+            channels: meta.channels,
+            orientation: meta.orientation,
+        }
+    }
+}
+
 impl ImageMetadata {
     /// Dimensions after applying EXIF orientation (swaps width/height for orientations 5..=8).
     pub fn oriented_dimensions(&self, auto_orient: bool) -> (u32, u32) {

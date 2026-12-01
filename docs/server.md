@@ -1,0 +1,189 @@
+# Serve images over HTTP with Vixel
+
+Run Vixel as an HTTP server to transform images, return source metadata, or serve signed image URLs. Clients can upload images or refer to sources the server can access.
+
+## Start the server
+
+Run the published container on Linux amd64 or arm64. The `latest` tag uses Alpine 3.24.
+
+```sh
+docker run --rm --name vixel -p 127.0.0.1:8080:8080 ghcr.io/tonpc64/vixel:latest
+```
+
+If you installed a native release, start `vixel-server` directly. The native archive and installers include both Vixel binaries. [Native installation](cli.md#install-the-cli)
+
+```sh
+vixel-server serve --host 127.0.0.1 --port 8080
+```
+
+For a source installation, run `cargo install --path . --locked --bin vixel-server` from your Vixel checkout. Use the stable Rust toolchain and install NASM on x86_64.
+
+In a second terminal, check that the server responds. The JSON response includes worker, memory, and SIMD information.
+
+```sh
+curl -fsS http://localhost:8080/health
+```
+
+## Resize an image
+
+Get a remote photo and write the response to `pug.webp`. `nocrop=true` fits the photo inside the requested dimensions.
+
+```sh
+curl -fsSG http://localhost:8080/resize \
+  --data-urlencode 'url=https://picsum.photos/id/1025/1600/1200.jpg' \
+  --data 'width=400&height=300&nocrop=true&type=webp' \
+  -o pug.webp
+```
+
+To send a local file, put its raw bytes in the POST body. You can also upload a multipart image with `-F 'file=@photo.jpg'`.
+
+```sh
+curl -fsS --data-binary @photo.jpg \
+  'http://localhost:8080/resize?width=400&height=300&nocrop=true&type=webp' \
+  -o photo-small.webp
+```
+
+Action endpoints also accept `file=` for a path under `VIXEL_FS_ROOT` and `s3=` for an object in configured S3 storage. If `VIXEL_API_KEYS` is set, include `X-API-Key` or `Authorization: Bearer` with your key.
+
+## Inspect image metadata
+
+Use `/info` with a source query or uploaded image. The server reads image metadata without decoding pixels.
+
+```sh
+curl -fsSG http://localhost:8080/info \
+  --data-urlencode 'url=https://picsum.photos/id/1015/1920/1080.jpg'
+
+curl -fsS --data-binary @photo.jpg http://localhost:8080/info
+```
+
+The JSON includes `width`, `height`, `type`, `space`, `hasAlpha`, `channels`, and EXIF `orientation`. The dimensions describe the source before EXIF rotation. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults.
+
+## Chain transforms in one request
+
+Send an ordered JSON array as the `operations` parameter to `/pipeline`. Vixel decodes the source once and encodes the final image once. The following request crops the photo, sharpens it, and adds a text watermark before writing WebP.
+
+```sh
+curl -fsSG http://localhost:8080/pipeline \
+  --data-urlencode 'url=https://picsum.photos/id/237/1200/800.jpg' \
+  --data-urlencode 'operations=[
+    {"operation":"smartcrop","params":{"width":600,"height":600}},
+    {"operation":"sharpen","params":{"sigma":1.0}},
+    {"operation":"watermark","params":{"text":"Vixel","opacity":0.7}},
+    {"operation":"convert","params":{"type":"webp"}}
+  ]' -o final.webp
+```
+
+The transform endpoints are `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/thumbnail`, `/rotate`, `/autorotate`, `/flip`, `/flop`, `/blur`, `/sharpen`, `/grayscale`, `/watermark`, and `/convert`. Use `/health` for a status check and `/metrics` for Prometheus metrics.
+
+## Serve a mounted image directory
+
+Create an `images` directory and put `banner.jpg` in it. Start the container with the directory mounted read-only. Stop the previous server first if it uses port 8080.
+
+```sh
+docker run --rm --name vixel -p 127.0.0.1:8080:8080 \
+  -v "$PWD/images:/images:ro" -e VIXEL_FS_ROOT=/images \
+  ghcr.io/tonpc64/vixel:latest
+```
+
+Request a path relative to the configured root.
+
+```sh
+curl -fsS 'http://localhost:8080/fit?file=banner.jpg&width=600&height=400&type=jpeg' \
+  -o banner-small.jpg
+```
+
+## Sign a proxy URL
+
+Set `VIXEL_HMAC_KEYS` when starting the server and use one of those keys to sign each proxy path. The following Docker setup also restricts remote hosts and caps container resources. If the earlier container is still running, stop it with `docker stop vixel`.
+
+```sh
+export VIXEL_SIGN_KEY="$(openssl rand -hex 32)"
+docker run -d --name vixel -p 127.0.0.1:8080:8080 \
+  --cpus=2 --memory=512m --restart unless-stopped \
+  -e "VIXEL_HMAC_KEYS=$VIXEL_SIGN_KEY" \
+  -e VIXEL_ALLOWED_HOSTS='picsum.photos,*.picsum.photos' \
+  -e VIXEL_AUTO_WEBP=true \
+  ghcr.io/tonpc64/vixel:latest
+
+signed_path=$(docker run --rm -e VIXEL_SIGN_KEY ghcr.io/tonpc64/vixel:latest \
+  sign '400x300,smart,q85/https://picsum.photos/id/1025/1600/1200.jpg')
+curl -fsS "http://localhost:8080${signed_path}" -o signed-image.jpg
+```
+
+With a native install, run `vixel-server sign` with the same payload and `VIXEL_SIGN_KEY` environment variable, or pass the key with `--key`. Append the resulting `/px/...` path to your server's URL for use in an `<img>` tag.
+
+Use comma-separated options before the source URL.
+
+- Dimensions can be `300x200`, `300x` for width, `x200` for height, `300` for a square, or `0.5x` for a scale factor.
+- Fit options include `cover`, `contain`, `smart`, `exact`, and `enlarge`. The default is `cover`. Use `center`, `top`, `bottom`, a compass direction, or a corner such as `northeast` to position the crop.
+- Use `q80` for quality, `r90`, `r180`, or `r270` to rotate, and `fh` or `fv` to flip. Filters include `blur:2.5`, `sharpen:1.2`, `grayscale`, and `wm:<preset>`.
+- Output formats include `jpeg`, `png`, `webp`, `avif`, `gif`, and `tiff`. Use `auto` to negotiate WebP or AVIF via `Accept` when enabled in the server configuration.
+- Sources can be HTTP URLs, paths such as `fs:///banner.jpg` under the configured filesystem root, or S3 URLs such as `s3://bucket/key.jpg`.
+
+Setting `VIXEL_HMAC_KEYS` disables unsigned proxy paths by default. On trusted internal networks, set `VIXEL_ALLOW_UNSIGNED=true` to allow `/px/unsafe/{options}/{source}`.
+
+## Configure and inspect the server
+
+Use `--config` or `-C` to load a custom TOML file. [Example configuration](../config.example.toml)
+
+```sh
+vixel-server --config config.toml serve --port 8080
+vixel-server doctor
+```
+
+Use `bench` to measure HTTP throughput and latency against a running server. This example uses a signed proxy path from the previous section.
+
+```sh
+vixel-server bench --url "http://localhost:8080${signed_path}" -c 64 -d 10
+```
+
+## Choose a container image
+
+All published variants support Linux amd64 and arm64. Use a full version tag to pin a release.
+
+| Runtime | Tags |
+| --- | --- |
+| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.2.0-alpine`, `0.2.0-alpine3.24` |
+| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.2.0-alpine3.23` |
+| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.2.0` and `0.2.0-bookworm` |
+
+Run these commands from the Vixel checkout to build the images locally or start the Compose stack. The `full` Compose profile adds Redis and MinIO.
+
+```sh
+docker build -f Dockerfile -t vixel:bookworm .
+docker build -f Dockerfile.alpine --build-arg ALPINE_VERSION=3.24 -t vixel:alpine .
+docker compose up -d
+```
+
+## Deploy to a cloud platform
+
+Vixel reads the platform's `PORT` variable. Confirm that the GHCR package is public if your platform pulls the published image without registry credentials.
+
+| Platform | Deploy | Configuration |
+| --- | --- | --- |
+| Render | [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/TonPC64/vixel) | [render.yaml](../render.yaml) |
+| Google Cloud Run | [![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/TonPC64/vixel) | [Deployment script](../scripts/deploy-gcp.sh) |
+| Railway | [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template?template=https://github.com/TonPC64/vixel) | [railway.json](../railway.json) |
+| DigitalOcean | [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/TonPC64/vixel/tree/main) | [Deployment template](../.do/deploy.template.yaml) |
+
+On Google Cloud Run, deploy through Artifact Registry with the supplied script or build directly from the checkout.
+
+```sh
+./scripts/deploy-gcp.sh YOUR_PROJECT_ID asia-southeast1
+```
+
+```sh
+gcloud run deploy vixel \
+  --source . \
+  --project YOUR_PROJECT_ID \
+  --region asia-southeast1 \
+  --execution-environment gen2 \
+  --memory 512Mi \
+  --allow-unauthenticated
+```
+
+On Fly.io, use the supplied `fly.toml`, which configures idle machines to stop.
+
+```sh
+fly launch --copy-config --yes
+```

@@ -1,4 +1,5 @@
 use crate::cache::key::{compute_cache_key, key_to_etag};
+pub use crate::engine::decode::ImageInfo as InfoResponse;
 use crate::engine::ops::{FitMode, Gravity, Operation, OutputFormat, Rotation, TransformRequest};
 use crate::error::AppError;
 use crate::server::AppState;
@@ -15,7 +16,7 @@ use axum::{
     response::Response,
 };
 use bytes::Bytes;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -55,18 +56,6 @@ struct PipelineStepJson {
     operation: String,
     #[serde(default)]
     params: RestParams,
-}
-
-#[derive(Debug, Serialize)]
-pub struct InfoResponse {
-    pub width: u32,
-    pub height: u32,
-    pub r#type: &'static str,
-    pub space: &'static str,
-    #[serde(rename = "hasAlpha")]
-    pub has_alpha: bool,
-    pub channels: u8,
-    pub orientation: u8,
 }
 
 macro_rules! action_handler {
@@ -111,17 +100,7 @@ pub async fn handle_info(
     state.security.verify_api_key(&headers)?;
     let source = resolve_rest_source(&state, &method, &headers, &params, body).await?;
     let bytes = state.sources.fetch(&source).await?;
-    let meta = state.engine.inspect(&bytes)?;
-
-    Ok(Json(InfoResponse {
-        width: meta.width,
-        height: meta.height,
-        r#type: meta.format.as_str(),
-        space: meta.space,
-        has_alpha: meta.has_alpha,
-        channels: meta.channels,
-        orientation: meta.orientation,
-    }))
+    Ok(Json(state.engine.inspect(&bytes)?.into()))
 }
 
 async fn execute_rest_action(

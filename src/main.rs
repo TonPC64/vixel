@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use vixel::cgroup::SystemResources;
 use vixel::config::AppConfig;
 use vixel::engine::ImageEngine;
+use vixel::engine::decode::ImageInfo;
 use vixel::engine::ops::{
     FitMode, Gravity, Operation, OutputFormat, ResolvedFormat, Rotation, TransformRequest,
 };
@@ -36,6 +37,11 @@ enum Commands {
 enum ImageCommand {
     /// Transform a local image file
     Process(ProcessArgs),
+    /// Print source image metadata as JSON
+    Info {
+        /// Input image file path
+        input: PathBuf,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -73,13 +79,20 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let sys = SystemResources::detect();
     let cfg = AppConfig::load(cli.config.as_deref(), &sys)?;
-    let args = match cli.command {
+    match cli.command {
         Commands::Img {
             command: ImageCommand::Process(args),
         }
-        | Commands::Process(args) => args,
-    };
-    process(args, &cfg)
+        | Commands::Process(args) => process(args, &cfg),
+        Commands::Img {
+            command: ImageCommand::Info { input },
+        } => {
+            let bytes = std::fs::read(input)?;
+            let info = ImageInfo::from(ImageEngine::new(&cfg).inspect(&bytes)?);
+            println!("{}", serde_json::to_string(&info)?);
+            Ok(())
+        }
+    }
 }
 
 fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
