@@ -1,5 +1,9 @@
 # vixel
 
+<p align="center">
+  <img src="docs/assets/vixel-logo.jpg" alt="Vixel logo" width="540">
+</p>
+
 [![CI](https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
 [![Release](https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg)](https://github.com/TonPC64/vixel/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
@@ -110,18 +114,17 @@ fly launch --copy-config --yes
 
 ## Benchmark Overview
 
-Measured on dedicated 4-vCPU Linux `x86_64` (cgroup v2, `--cpus=4 --memory=512m`) using real camera photographs from `picsum.photos` (`4000x3000` 12 MP & `1920x1080` 1080p) at identical `JPEG q=82` output settings:
+This Linux `x86_64` shootout used 4-vCPU containers and camera JPEGs from `picsum.photos`. The cold resize tests requested JPEG quality 82 with a 512 MiB memory limit.
 
 ![Real-Photo Throughput Comparison](docs/assets/bench-performance.svg)
 
 ![Memory Footprint & Container Size](docs/assets/bench-memory.svg)
 
-Summary of measured trade-offs:
-- **Fastest Memory-Safe Pure-Rust / Pure-Go Server**: **2.2x–3.3x faster than `truss`** (`79.2` vs `35.8 req/s` on 1080p; `18.6` vs `5.7 req/s` on 12 MP) and **3.8x faster than `imageproxy`** (`79.2` vs `20.7 req/s`; `imageproxy` and `imaginary` hit the 512 MB OOM limit on 12 MP bursts).
-- **Honest Comparison vs C `libvips` (`imgproxy`)**: `imgproxy`'s C `libjpeg-turbo` + `libvips` pipeline is ~20–25% faster on raw uncached JPEG RPS (`100.3` vs `79.2 req/s` on 1080p; `23.3` vs `18.6 req/s` on 12 MP), while `vixel` reaches ~80% of C `libvips` throughput in **100% pure Rust** with **37% lower peak cgroup RAM** (`270.7 MB` vs `432.7 MB`), **2.9x lower settled post-burst RSS** (`117.4 MB` vs `342.0 MB`), and a **5.3x smaller container** (`15.9 MB` vs `85.0 MB`).
-- **Built-in Zero-Copy L1 RAM Cache**: Serves **25,510 req/s** (`p99 = 5.51 ms` at `c=64`) vs `imageproxy` **3,409 req/s** (`p99 = 60.24 ms`).
+- **Cold JPEG resize.** Vixel led both tests at **34.5 req/s** for 12 MP and **127.2 req/s** for 1080p. `imgproxy` reached 30.3 and 123.1 req/s respectively. On 12 MP, Vixel peaked at 275.9 MiB versus 512.7 MiB for `imgproxy`.
+- **Warm in-memory cache.** Vixel served **40,413.3 req/s** at 3.45 ms p99. `imageproxy` served 3,971.4 req/s at 108.74 ms p99.
+- **128 MiB burst.** Vixel completed **118 requests with zero errors** at concurrency 16. All four peers were OOM-killed before completing a request.
 
-Full methodology, verifiable GitHub Actions run logs, and raw percentile tables are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+See the measured image digest, methodology, and full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
 ---
 

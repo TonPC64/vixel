@@ -4,54 +4,75 @@
 
 ![Memory Footprint & Container Size](../docs/assets/bench-memory.svg)
 
-## Methodology & Fairness Notes
+## Methodology
 
-- **Environment**: Dedicated GitHub Actions Linux `x86_64` runner (4 vCPU, cgroup v2) — verifiable in [Workflow Run `46596381990`](https://github.com/TonPC64/vixel/actions/runs/46596381990).
-- **Real Photographic Inputs**: Actual camera photographs downloaded from `picsum.photos` (`photo_12mp.jpg` `4000x3000` landscape & `photo_1080p.jpg` `1920x1080` portrait) served from a local `nginx:alpine` container on an isolated Docker bridge network so external internet variance is zero.
-- **Identical Output Spec**: Every server decodes the exact same source JPEG, performs a cover/fill resize, and encodes lossy JPEG at `quality=82` (`Accept`-based WebP/AVIF auto-negotiation disabled for apples-to-apples codec comparison).
-- **Rate Limits Disabled**: Concurrency throttles and per-IP rate limits were disabled on `truss` (`TRUSS_RATE_LIMIT_RPS=0`, `TRUSS_MAX_CONCURRENT_TRANSFORMS=64`) and `imaginary` so no server returned artificial `429`/`503` rejections.
-- **Memory Accounting**: Peak memory reads the Linux kernel cgroup v2 high-water mark (`memory.peak`) alongside 100ms RSS sampling; `Post-Load RSS` is measured after the burst completes to show allocator retention/fragmentation.
+- The shootout ran on one GitHub Actions Linux `x86_64` runner with 4 vCPUs and cgroup v2. Vixel used the Debian amd64 image built from `a5f7c1a`. [Benchmark run](https://github.com/TonPC64/vixel/actions/runs/46616187931) · [Build](https://github.com/TonPC64/vixel/actions/runs/46615206249)
+- Vixel image `ghcr.io/tonpc64/vixel@sha256:7052ba15e4464bdcbd33e6203e022ac7c65880f092739d30d013807fb26f7932`. The benchmark harness pulls the peer servers' `latest` tags.
+- The same 12 MP and 1080p JPEGs from `picsum.photos` were served by a local `nginx:alpine` container. Resize requests used the dimensions below and JPEG quality 82. Codec implementations can produce different output bytes at the same quality setting.
+- Throughput counts completed 2xx responses per second. Latency percentiles use those responses. `—` indicates unavailable readings.
+- Peak memory is the largest reading from cgroup v2 `memory.peak` and `docker stats`. Idle and post-load memory come from `docker stats`. If a container is OOM-killed, cgroup teardown can leave only pre-kill samples, so its recorded peak may understate memory use. Image size comes from `docker image inspect`. Memory and size are shown in MiB.
 
 ---
 
 ## Workload 1: Cold 12 MP Camera Photo (`4000x3000` JPEG → `300x200` JPEG `q=82`, `c=8`, `--cpus=4 --memory=512m`, uncached)
 
-| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle RSS | Peak cgroup RAM | Post-Load RSS | Errors | Image Size |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **imgproxy** | Go + C `libvips` | **23.3** | **343.78** | **442.95** | **494.17** | 15.6 MB | 432.7 MB | 342.0 MB | 0 | 85.0 MB |
-| **vixel** | **100% Rust (IDCT + SIMD)** | **18.6** | 414.67 | 558.04 | 614.27 | 12.2 MB | **270.7 MB** | **117.4 MB** | **0** | **15.9 MB** |
-| **truss** | 100% Rust (`image` crate) | 5.7 | 1280.92 | 2297.80 | 2493.91 | 4.7 MB | 512.0 MB | 205.8 MB | 0 | 50.6 MB |
-| **imaginary** | Go + C `libvips` | 2.7 | 2182.11 | 3950.11 | 4021.87 | 6.6 MB | 512.0 MB | — | OOMKilled | 78.8 MB |
-| **imageproxy** | 100% Go (`imaging`) | 0.1 | 18225.07 | 22280.30 | 22280.30 | 11.5 MB | 512.0 MB | — | OOMKilled | 23.2 MB |
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel** | Pure Rust (IDCT + SIMD) | 34.5 | 225.96 | 323.32 | 343.26 | 11.9 MiB | 275.9 MiB | 111.1 MiB | 282 | 0 | 15.9 MiB |
+| **imgproxy** | Go + C libvips | 30.3 | 252.31 | 357.97 | 548.02 | 15.4 MiB | 512.7 MiB | 456.6 MiB | 247 | 0 | 85.0 MiB |
+| **truss** | Pure Rust (image crate) | 7.7 | 928.02 | 1733.99 | 1991.45 | 5.0 MiB | 512.0 MiB | 214.5 MiB | 70 | 0 | 50.6 MiB |
+| **imaginary** | Go + C libvips | 2.6 | 1181.69 | 2004.02 | 2243.12 | 6.9 MiB | 512.0 MiB | — | 21 | 375089 (OOMKilled) | 78.8 MiB |
+| **imageproxy** | Pure Go (imaging) | 0.3 | 13520.93 | 17057.35 | 17057.35 | 11.4 MiB | 512.0 MiB | — | 5 | 4 (OOMKilled) | 23.2 MiB |
 
 ---
 
 ## Workload 2: Cold 1080p Camera Photo (`1920x1080` JPEG → `600x400` JPEG `q=82`, `c=8`, `--cpus=4 --memory=512m`, uncached)
 
-| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle RSS | Peak cgroup RAM | Post-Load RSS | Errors | Image Size |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **imgproxy** | Go + C `libvips` | **100.3** | **78.40** | **106.71** | 122.38 | 15.2 MB | 159.1 MB | 118.8 MB | 0 | 85.0 MB |
-| **vixel** | **100% Rust (IDCT + SIMD)** | **79.2** | 99.99 | 109.82 | **120.92** | 9.4 MB | **150.9 MB** | **100.7 MB** | **0** | **15.9 MB** |
-| **imaginary** | Go + C `libvips` | 40.7 | 150.76 | 478.56 | 698.85 | 6.5 MB | 512.5 MB | 504.9 MB | 0 | 78.8 MB |
-| **truss** | 100% Rust (`image` crate) | 35.8 | 227.23 | 307.98 | 334.98 | 4.7 MB | 226.2 MB | 225.4 MB | 0 | 50.6 MB |
-| **imageproxy** | 100% Go (`imaging`) | 20.7 | 381.81 | 471.95 | 491.74 | 11.6 MB | 250.9 MB | 218.5 MB | 0 | 23.2 MB |
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel** | Pure Rust (IDCT + SIMD) | 127.2 | 62.55 | 71.91 | 79.76 | 9.6 MiB | 158.0 MiB | 128.6 MiB | 1025 | 0 | 15.9 MiB |
+| **imgproxy** | Go + C libvips | 123.1 | 64.02 | 87.17 | 95.78 | 16.1 MiB | 159.3 MiB | 157.9 MiB | 990 | 0 | 85.0 MiB |
+| **imaginary** | Go + C libvips | 51.4 | 122.36 | 332.10 | 482.92 | 6.6 MiB | 512.3 MiB | 506.1 MiB | 420 | 0 | 78.8 MiB |
+| **truss** | Pure Rust (image crate) | 43.5 | 184.97 | 259.09 | 289.04 | 5.0 MiB | 226.3 MiB | 225.4 MiB | 351 | 0 | 50.6 MiB |
+| **imageproxy** | Pure Go (imaging) | 24.0 | 320.95 | 449.70 | 547.09 | 11.4 MiB | 262.4 MiB | 171.2 MiB | 196 | 0 | 23.2 MiB |
 
 ---
 
-## Workload 3: Built-in Warm In-Memory Cache (`c=64`, `--cpus=4 --memory=512m`)
+## Workload 3: Warm In-Memory Cache (`c=64`, `--cpus=4 --memory=512m`)
 
-*Note: `imgproxy` and `imaginary` omit built-in response caches by design (intending an external CDN in front); this compares servers with integrated in-memory caching.*
+Tests the built-in memory caches of Vixel and imageproxy.
 
-| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle RSS | Peak cgroup RAM | Post-Load RSS | Errors | Image Size |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **vixel** | **Pure Rust (`moka` zero-copy `Bytes`)** | **25,509.5** | **2.40** | **4.27** | **5.51** | 100.5 MB | **150.9 MB** | 68.1 MB | 0 | **15.9 MB** |
-| **imageproxy** | Pure Go (`memory` cache) | 3,409.4 | 15.62 | 43.91 | 60.24 | 11.3 MB | 155.4 MB | 41.8 MB | 0 | 23.2 MB |
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel** | Pure Rust (L1 RAM Cache) | 40413.3 | 1.51 | 2.66 | 3.45 | 128.4 MiB | 161.4 MiB | 63.5 MiB | 242541 | 0 | 15.9 MiB |
+| **imageproxy** | Pure Go (RAM Cache) | 3971.4 | 11.26 | 39.24 | 108.74 | 11.2 MiB | 155.9 MiB | 50.8 MiB | 23979 | 0 | 23.2 MiB |
 
 ---
 
-## Criterion Single-Core Engine & `dhat` Live-Heap Microbenchmark
+## Workload 4: Tight 128 MiB Container Burst (`--cpus=4 --memory=128m --memory-swap=128m`, `c=16` × 12 MP JPEG)
 
-Isolates why `vixel` outperforms naive pure-Rust `image` pipelines (`cargo bench --bench engine_bench` & `cargo test --test heap_profile_test`):
+Uncached 12 MP to 300×200 JPEG at quality 82 with swap disabled.
+
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel** | Pure Rust (IDCT + SIMD) | 17.2 | 929.67 | 1030.73 | 1044.77 | 11.3 MiB | 126.7 MiB | 31.4 MiB | 118 | 0 | 15.9 MiB |
+| **imgproxy** | Go + C libvips | 0.0 | — | — | — | 16.1 MiB | — | — | 0 | 511469 (OOMKilled) | 85.0 MiB |
+| **imaginary** | Go + C libvips | 0.0 | — | — | — | 6.2 MiB | — | — | 0 | 511794 (OOMKilled) | 78.8 MiB |
+| **truss** | Pure Rust (image crate) | 0.0 | — | — | — | 4.9 MiB | — | — | 0 | 489538 (OOMKilled) | 50.6 MiB |
+| **imageproxy** | Pure Go (imaging) | 0.0 | — | — | — | 11.3 MiB | — | — | 0 | 518979 (OOMKilled) | 23.2 MiB |
+
+The runner captured only idle memory for the four peers in this burst. Error totals include failed connection attempts after the servers exited.
+
+## Results at a glance
+
+- Vixel led uncached throughput in this run, by 14% on 12 MP and 3% on 1080p relative to `imgproxy`. Vixel's 12 MP peak was 46% lower. Its Debian image measured 15.9 MiB, the smallest in the comparison.
+- Vixel completed all four workloads without errors. It was the only server to return a successful response under the 128 MiB limit.
+
+---
+
+## Earlier Criterion Single-Core Engine & `dhat` Live-Heap Microbenchmark
+
+These measurements are from a separate engine-only run using `cargo bench --bench engine_bench` and `cargo test --test heap_profile_test`.
 
 | Pipeline (`4000x3000` 12 MP JPEG → `300x200` JPEG) | Single-Core Latency | Peak Live Heap (`dhat`) | Notes |
 | :--- | ---: | ---: | :--- |
@@ -60,17 +81,14 @@ Isolates why `vixel` outperforms naive pure-Rust `image` pipelines (`cargo bench
 
 ---
 
-## Summary of Real Trade-Offs
-
-1. **vs `imgproxy` (`Go + C libvips / libjpeg-turbo`)**: `imgproxy`'s C `libjpeg-turbo` + `libvips` pipeline is ~20–25% faster on raw uncached JPEG throughput (`100.3` vs `79.2 req/s` on 1080p; `23.3` vs `18.6 req/s` on 12 MP). In exchange, `vixel` eliminates the entire C/C++ codec dependency tree (`15.9 MB` vs `85.0 MB` container), uses **37% less peak cgroup RAM** and **2.9x less post-load RSS** (`117.4 MB` vs `342.0 MB`) on 12 MP bursts, and includes built-in L1/L2 caching, `/pipeline` JSON workflows, and a standalone CLI.
-2. **vs Pure-Rust & Pure-Go Servers (`truss`, `imageproxy`)**: `vixel` is **2.2x–3.3x faster than `truss`** and **3.8x faster than `imageproxy`** on uncached camera JPEGs while using significantly less memory (`imageproxy` OOMs at 512 MB on 8 concurrent 12 MP JPEGs).
-
 ## Reproduce
 
 ```bash
 # Run on GitHub Actions (4-vCPU Linux x86_64):
-gh workflow run benchmark.yml
+image=ghcr.io/tonpc64/vixel@sha256:7052ba15e4464bdcbd33e6203e022ac7c65880f092739d30d013807fb26f7932
+gh workflow run benchmark.yml -f "image=$image"
 
 # Or run locally with Docker:
-./benchmarks/run_shootout.sh
+docker pull "$image"
+VIXEL_BENCH_IMAGE="$image" ./benchmarks/run_shootout.sh
 ```
