@@ -228,7 +228,8 @@ jobs:
       - name: Generate SHA256SUMS.txt
         working-directory: artifacts
         run: |
-          sha256sum * > SHA256SUMS.txt
+          cp ../install.sh ../install.ps1 .
+          sha256sum vixel-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create or update GitHub Release
         env:

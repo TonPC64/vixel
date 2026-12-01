@@ -112,34 +112,23 @@ Full methodology, Criterion microbenchmarks, and raw latency percentiles are in 
 
 ## Other Installation Methods
 
-### 1. Prebuilt Release Binary (Linux, macOS, Windows)
+### 1. Universal One-Line Installer (All Supported Devices)
 
-Download standalone archives (with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/TonPC64/vixel/releases):
+Auto-detects your OS and CPU architecture (`Linux x86_64` static `musl`, `Linux arm64` / Raspberry Pi / AWS Graviton, `macOS Apple Silicon`, `macOS Intel`, or `Windows x86_64`), verifies `SHA256SUMS.txt`, and installs `vixel`:
 
+**Linux, macOS, Raspberry Pi, WSL:**
 ```bash
-# Linux x86_64 (static musl — works on any Linux distro, zero libc dependencies)
-curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-x86_64-musl.tar.gz | tar -xz
-sudo install -m 755 vixel-linux-x86_64-musl/vixel /usr/local/bin/vixel
-
-# Linux arm64 (AWS Graviton / Raspberry Pi)
-curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-aarch64.tar.gz | tar -xz
-sudo install -m 755 vixel-linux-aarch64/vixel /usr/local/bin/vixel
-
-# macOS Apple Silicon (M1/M2/M3/M4)
-curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-macos-aarch64.tar.gz | tar -xz
-sudo install -m 755 vixel-macos-aarch64/vixel /usr/local/bin/vixel
-
-# macOS Intel (x86_64)
-curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-macos-x86_64.tar.gz | tar -xz
-sudo install -m 755 vixel-macos-x86_64/vixel /usr/local/bin/vixel
+curl -fsSL https://raw.githubusercontent.com/TonPC64/vixel/main/install.sh | sh
 ```
 
-**Windows (`x86_64` PowerShell):**
+*(Optional overrides: `VIXEL_VERSION=v0.1.0`, `VIXEL_INSTALL_DIR=/usr/local/bin`, or `VIXEL_LIBC=gnu`)*
+
+**Windows (PowerShell):**
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/TonPC64/vixel/releases/latest/download/vixel-windows-x86_64.zip" -OutFile vixel.zip
-Expand-Archive vixel.zip -DestinationPath .
-.\vixel-windows-x86_64\vixel.exe doctor
+irm https://raw.githubusercontent.com/TonPC64/vixel/main/install.ps1 | iex
 ```
+
+Manual archives and checksums are also available directly on [GitHub Releases](https://github.com/TonPC64/vixel/releases).
 
 ### 2. Install from Git / Source
 

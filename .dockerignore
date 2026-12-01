@@ -8,5 +8,7 @@ cache-data/
 render.yaml
 railway.json
 fly.toml
+install.sh
+install.ps1
 **/*.md
 !README.md
