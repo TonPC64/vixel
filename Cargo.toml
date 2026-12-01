@@ -1,0 +1,81 @@
+[package]
+name = "vixel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "High-velocity, minimal-memory Pure-Rust HTTP image processor, signed proxy, and CLI"
+repository = "https://github.com/TonPC64/vixel"
+keywords = ["image", "proxy", "resize", "webp", "avif"]
+categories = ["multimedia::images", "web-programming::http-server", "command-line-utilities"]
+
+[dependencies]
+# Allocator
+mimalloc = { version = "0.1", default-features = false }
+
+# Async & HTTP Server
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["multipart", "macros"] }
+tower = { version = "0.5", features = ["util", "limit", "timeout"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "limit", "timeout"] }
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+futures-util = "0.3"
+
+# Pure-Rust Image Engine (SIMD + Shrink-on-Decode)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico"] }
+jpeg-decoder = "0.3"
+zune-jpeg = "0.4"
+zune-core = "0.4"
+fast_image_resize = "5"
+ravif = "0.11"
+rgb = "0.8"
+ab_glyph = "0.2"
+kamadak-exif = "0.5"
+
+# Caching & Storage (Pure Rust)
+moka = { version = "0.12", features = ["future"] }
+opendal = { version = "0.52", default-features = false, features = ["services-fs", "services-s3", "services-gcs", "services-redis"] }
+
+# HTTP Source & Security
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "http2"] }
+ipnet = "2"
+url = "2"
+globset = "0.4"
+hmac = "0.12"
+sha2 = "0.10"
+blake3 = "1"
+subtle = "2"
+base64 = "0.22"
+hex = "0.4"
+
+# Config, Serialization & CLI
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+thiserror = "2"
+anyhow = "1"
+
+# Observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.16", default-features = false }
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports", "async_tokio"] }
+dhat = "0.3"
+tempfile = "3"
+
+[[bench]]
+name = "engine_bench"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

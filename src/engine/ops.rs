@@ -1,0 +1,234 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OutputFormat {
+    Auto,
+    Jpeg,
+    Png,
+    Webp,
+    Avif,
+    Gif,
+    Tiff,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResolvedFormat {
+    Jpeg,
+    Png,
+    Webp,
+    Avif,
+    Gif,
+    Tiff,
+}
+
+impl ResolvedFormat {
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            Self::Jpeg => "image/jpeg",
+            Self::Png => "image/png",
+            Self::Webp => "image/webp",
+            Self::Avif => "image/avif",
+            Self::Gif => "image/gif",
+            Self::Tiff => "image/tiff",
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::Png => "png",
+            Self::Webp => "webp",
+            Self::Avif => "avif",
+            Self::Gif => "gif",
+            Self::Tiff => "tiff",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            "png" => Some(Self::Png),
+            "webp" => Some(Self::Webp),
+            "avif" => Some(Self::Avif),
+            "gif" => Some(Self::Gif),
+            "tif" | "tiff" => Some(Self::Tiff),
+            _ => None,
+        }
+    }
+}
+
+impl OutputFormat {
+    pub fn from_name(s: &str) -> Option<Self> {
+        if s.eq_ignore_ascii_case("auto") {
+            return Some(Self::Auto);
+        }
+        ResolvedFormat::from_name(s).map(Self::from)
+    }
+}
+
+impl From<ResolvedFormat> for OutputFormat {
+    fn from(r: ResolvedFormat) -> Self {
+        match r {
+            ResolvedFormat::Jpeg => Self::Jpeg,
+            ResolvedFormat::Png => Self::Png,
+            ResolvedFormat::Webp => Self::Webp,
+            ResolvedFormat::Avif => Self::Avif,
+            ResolvedFormat::Gif => Self::Gif,
+            ResolvedFormat::Tiff => Self::Tiff,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FitMode {
+    /// Resize & center/gravity crop to fill exact box (`fill` / `crop`)
+    #[default]
+    Cover,
+    /// Resize preserving aspect ratio to fit within box (`fit`)
+    Contain,
+    /// Entropy + Sobel edge-guided cover crop (`smart`)
+    Smart,
+    /// Stretch to exact dimensions ignoring aspect ratio
+    Exact,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Gravity {
+    #[default]
+    Center,
+    North,
+    South,
+    East,
+    West,
+    NorthEast,
+    NorthWest,
+    SouthEast,
+    SouthWest,
+}
+
+impl Gravity {
+    pub fn from_name(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "top" | "north" => Self::North,
+            "bottom" | "south" => Self::South,
+            "left" | "west" => Self::West,
+            "right" | "east" => Self::East,
+            "northeast" | "top-right" | "topright" => Self::NorthEast,
+            "northwest" | "top-left" | "topleft" => Self::NorthWest,
+            "southeast" | "bottom-right" | "bottomright" => Self::SouthEast,
+            "southwest" | "bottom-left" | "bottomleft" => Self::SouthWest,
+            _ => Self::Center,
+        }
+    }
+
+    /// Computes `(left, top)` offset for an inner box `(inner_w, inner_h)` inside `(outer_w, outer_h)`.
+    pub fn align_offset(
+        self,
+        outer_w: u32,
+        outer_h: u32,
+        inner_w: u32,
+        inner_h: u32,
+    ) -> (u32, u32) {
+        let rem_w = outer_w.saturating_sub(inner_w);
+        let rem_h = outer_h.saturating_sub(inner_h);
+        let x = match self {
+            Self::West | Self::NorthWest | Self::SouthWest => 0,
+            Self::East | Self::NorthEast | Self::SouthEast => rem_w,
+            Self::Center | Self::North | Self::South => rem_w / 2,
+        };
+        let y = match self {
+            Self::North | Self::NorthWest | Self::NorthEast => 0,
+            Self::South | Self::SouthWest | Self::SouthEast => rem_h,
+            Self::Center | Self::West | Self::East => rem_h / 2,
+        };
+        (x, y)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Rotation {
+    Deg0,
+    Deg90,
+    Deg180,
+    Deg270,
+}
+
+impl Rotation {
+    pub fn from_degrees(deg: i32) -> Option<Self> {
+        match deg.rem_euclid(360) {
+            0 => Some(Self::Deg0),
+            90 => Some(Self::Deg90),
+            180 => Some(Self::Deg180),
+            270 => Some(Self::Deg270),
+            _ => None,
+        }
+    }
+
+    pub const fn swaps_axes(self) -> bool {
+        matches!(self, Self::Deg90 | Self::Deg270)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub enum Operation {
+    AutoRotate,
+    Extract {
+        left: u32,
+        top: u32,
+        width: u32,
+        height: u32,
+    },
+    Resize {
+        width: Option<u32>,
+        height: Option<u32>,
+        scale: Option<f32>,
+        fit: FitMode,
+        gravity: Gravity,
+        enlarge: bool,
+    },
+    Rotate {
+        angle: Rotation,
+    },
+    FlipHorizontal,
+    FlipVertical,
+    Blur {
+        sigma: f32,
+    },
+    Sharpen {
+        sigma: f32,
+    },
+    Grayscale,
+    WatermarkText {
+        text: String,
+        opacity: f32,
+        gravity: Gravity,
+        scale: f32,
+        color: [u8; 3],
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TransformRequest {
+    pub ops: Vec<Operation>,
+    pub output_format: OutputFormat,
+    pub quality: Option<u8>,
+    pub strip_metadata: bool,
+    pub auto_orient: bool,
+}
+
+impl Default for TransformRequest {
+    fn default() -> Self {
+        Self {
+            ops: Vec::new(),
+            output_format: OutputFormat::Auto,
+            quality: None,
+            strip_metadata: true,
+            auto_orient: true,
+        }
+    }
+}

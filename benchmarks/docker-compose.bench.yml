@@ -1,0 +1,68 @@
+# Reproducible Benchmark Stack: vixel vs Rust & Go Image Servers
+# Usage: ./benchmarks/run_shootout.sh
+
+services:
+  origin:
+    image: nginx:alpine
+    volumes:
+      - ./fixtures:/usr/share/nginx/html:ro
+
+  vixel:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: ghcr.io/tonpc64/vixel:bench
+    environment:
+      VIXEL_HOST: "0.0.0.0"
+      VIXEL_PORT: "8080"
+      VIXEL_ALLOW_UNSIGNED: "true"
+      VIXEL_ALLOW_PRIVATE_IPS: "true"
+      VIXEL_AUTO_WEBP: "false"
+    ports:
+      - "18081:8080"
+    depends_on:
+      - origin
+
+  truss:
+    image: ghcr.io/nao1215/truss:latest
+    command:
+      - "--bind"
+      - "0.0.0.0:8080"
+      - "--allow-insecure-url-sources"
+      - "--signed-url-key-id"
+      - "bench"
+      - "--signed-url-secret"
+      - "secret123"
+      - "--public-base-url"
+      - "http://127.0.0.1:18085"
+    ports:
+      - "18085:8080"
+    depends_on:
+      - origin
+
+  imaginary:
+    image: h2non/imaginary:latest
+    command: ["-enable-url-source", "-concurrency", "4"]
+    ports:
+      - "18082:9000"
+    depends_on:
+      - origin
+
+  imageproxy:
+    image: ghcr.io/willnorris/imageproxy:latest
+    command: ["-addr", "0.0.0.0:8080"]
+    ports:
+      - "18083:8080"
+    depends_on:
+      - origin
+
+  imgproxy:
+    image: darthsim/imgproxy:latest
+    environment:
+      IMGPROXY_BIND: ":8080"
+      IMGPROXY_CONCURRENCY: "4"
+      IMGPROXY_AUTO_WEBP: "false"
+    ports:
+      - "18084:8080"
+    depends_on:
+      - origin

@@ -1,0 +1,105 @@
+use crate::cgroup::read_current_memory_bytes;
+use crate::server::AppState;
+use axum::{
+    Json,
+    extract::State,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde::Serialize;
+use std::sync::Arc;
+
+#[derive(Serialize)]
+pub struct BannerResponse {
+    pub service: &'static str,
+    pub version: &'static str,
+    pub engine: &'static str,
+    pub proxy_route: &'static str,
+    pub rest_routes: &'static [&'static str],
+}
+
+#[derive(Serialize)]
+pub struct HealthResponse {
+    pub status: &'static str,
+    pub version: &'static str,
+    pub uptime_secs: u64,
+    pub workers_total: usize,
+    pub workers_available: usize,
+    pub effective_memory_bytes: u64,
+    pub current_memory_bytes: Option<u64>,
+    pub pixel_budget_bytes: u64,
+    pub pixel_budget_used_bytes: u64,
+    pub cache_l1_capacity_bytes: u64,
+    pub cache_l1_used_bytes: u64,
+    pub cache_hits_l1: u64,
+    pub cache_hits_l2: u64,
+    pub cache_misses: u64,
+    pub simd_features: Vec<&'static str>,
+}
+
+pub async fn handle_root() -> Json<BannerResponse> {
+    Json(BannerResponse {
+        service: "vixel",
+        version: env!("CARGO_PKG_VERSION"),
+        engine: "pure-rust-simd",
+        proxy_route: "/px/{signature}/{options}/{source_url}",
+        rest_routes: &[
+            "/resize",
+            "/fit",
+            "/enlarge",
+            "/crop",
+            "/smartcrop",
+            "/extract",
+            "/thumbnail",
+            "/rotate",
+            "/autorotate",
+            "/flip",
+            "/flop",
+            "/blur",
+            "/sharpen",
+            "/grayscale",
+            "/watermark",
+            "/convert",
+            "/pipeline",
+            "/info",
+            "/health",
+            "/metrics",
+        ],
+    })
+}
+
+pub async fn handle_health(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
+    let (hits_l1, hits_l2, misses, l1_used) = state.cache.stats();
+    Json(HealthResponse {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+        uptime_secs: state.started_at.elapsed().as_secs(),
+        workers_total: state.config.workers,
+        workers_available: state.engine.available_workers(),
+        effective_memory_bytes: state.sys.effective_memory_bytes,
+        current_memory_bytes: read_current_memory_bytes(),
+        pixel_budget_bytes: state.config.pixel_budget_bytes,
+        pixel_budget_used_bytes: state.engine.active_memory_budget_used_bytes(),
+        cache_l1_capacity_bytes: state.config.l1_cache_bytes,
+        cache_l1_used_bytes: l1_used,
+        cache_hits_l1: hits_l1,
+        cache_hits_l2: hits_l2,
+        cache_misses: misses,
+        simd_features: state.sys.simd_features.clone(),
+    })
+}
+
+pub async fn handle_metrics(State(state): State<Arc<AppState>>) -> Response {
+    match state.prom_handle.as_ref() {
+        Some(h) => (
+            StatusCode::OK,
+            [(
+                header::CONTENT_TYPE,
+                "text/plain; version=0.0.4; charset=utf-8",
+            )],
+            h.render(),
+        )
+            .into_response(),
+        None => (StatusCode::SERVICE_UNAVAILABLE, "metrics recorder disabled").into_response(),
+    }
+}

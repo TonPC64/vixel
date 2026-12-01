@@ -1,0 +1,284 @@
+use crate::cgroup::SystemResources;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub host: String,
+    pub port: u16,
+    pub workers: usize,
+    pub log_format: LogFormat,
+
+    // Memory & Admission Guardrails
+    pub l1_cache_bytes: u64,
+    pub pixel_budget_bytes: u64,
+    pub max_src_bytes: usize,
+    pub max_src_dimension: u32,
+    pub max_src_pixels: u64,
+    pub queue_timeout_ms: u64,
+
+    // Content Negotiation & Encoding Defaults
+    pub auto_webp: bool,
+    pub auto_avif: bool,
+    pub default_quality: u8,
+    pub strip_metadata: bool,
+    pub cache_control: String,
+
+    // Security & Auth
+    pub hmac_keys: Vec<String>,
+    pub allow_unsigned: bool,
+    pub api_keys: Vec<String>,
+    pub allowed_hosts: Vec<String>,
+    pub allow_private_ips: bool,
+
+    // Sources
+    pub http_timeout_secs: u64,
+    pub http_user_agent: String,
+    pub fs_root: Option<PathBuf>,
+    pub s3: Option<S3Config>,
+
+    // L2 Cache
+    pub l2_cache: L2CacheConfig,
+
+    // Named Watermark Presets (for safe /px/... usage)
+    pub watermarks: HashMap<String, WatermarkPreset>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFormat {
+    Pretty,
+    Json,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct S3Config {
+    pub bucket: String,
+    pub region: String,
+    pub endpoint: Option<String>,
+    pub access_key_id: Option<String>,
+    pub secret_access_key: Option<String>,
+    pub root: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct L2CacheConfig {
+    pub backend: L2Backend,
+    pub ttl_secs: u64,
+    pub disk_dir: PathBuf,
+    pub redis_url: Option<String>,
+    pub s3_prefix: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum L2Backend {
+    None,
+    Disk,
+    Redis,
+    S3,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatermarkPreset {
+    pub text: Option<String>,
+    pub opacity: f32,
+    pub position: String,
+    pub scale: f32,
+}
+
+impl Default for L2CacheConfig {
+    fn default() -> Self {
+        Self {
+            backend: L2Backend::None,
+            ttl_secs: 86_400,
+            disk_dir: PathBuf::from("/tmp/vixel-cache"),
+            redis_url: None,
+            s3_prefix: "vixel-cache/".to_string(),
+        }
+    }
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self::auto_tuned(&SystemResources::detect())
+    }
+}
+
+impl AppConfig {
+    pub fn auto_tuned(sys: &SystemResources) -> Self {
+        // Container-aware memory sizing:
+        // L1 Cache = 25% of effective RAM (clamped to 16 MiB ..= 1 GiB by default)
+        // Pixel working budget = 50% of effective RAM (clamped to 32 MiB ..= 2 GiB by default)
+        let quarter_ram = sys.effective_memory_bytes / 4;
+        let half_ram = sys.effective_memory_bytes / 2;
+
+        let l1_cache_bytes = if sys.in_container {
+            quarter_ram.max(8 * 1024 * 1024)
+        } else {
+            quarter_ram.clamp(32 * 1024 * 1024, 512 * 1024 * 1024)
+        };
+
+        let pixel_budget_bytes = if sys.in_container {
+            half_ram.max(32 * 1024 * 1024)
+        } else {
+            half_ram.clamp(64 * 1024 * 1024, 2 * 1024 * 1024 * 1024)
+        };
+
+        Self {
+            host: "0.0.0.0".to_string(),
+            port: 8080,
+            workers: sys.effective_cpus,
+            log_format: LogFormat::Pretty,
+            l1_cache_bytes,
+            pixel_budget_bytes,
+            max_src_bytes: 32 * 1024 * 1024, // 32 MiB
+            max_src_dimension: 16_384,
+            max_src_pixels: 100_000_000, // 100 MP
+            queue_timeout_ms: 5_000,
+            auto_webp: true,
+            auto_avif: false,
+            default_quality: 82,
+            strip_metadata: true,
+            cache_control: "public, max-age=31536000, immutable".to_string(),
+            hmac_keys: Vec::new(),
+            allow_unsigned: true,
+            api_keys: Vec::new(),
+            allowed_hosts: Vec::new(),
+            allow_private_ips: false,
+            http_timeout_secs: 15,
+            http_user_agent: format!("vixel/{}", env!("CARGO_PKG_VERSION")),
+            fs_root: None,
+            s3: None,
+            l2_cache: L2CacheConfig::default(),
+            watermarks: HashMap::new(),
+        }
+    }
+
+    pub fn load(config_path: Option<&Path>, sys: &SystemResources) -> anyhow::Result<Self> {
+        let mut cfg = if let Some(path) = config_path {
+            let content = fs::read_to_string(path)?;
+            let mut parsed: AppConfig = toml::from_str(&content)?;
+            if parsed.workers == 0 {
+                parsed.workers = sys.effective_cpus;
+            }
+            parsed
+        } else {
+            Self::auto_tuned(sys)
+        };
+
+        cfg.apply_env_overrides();
+        Ok(cfg)
+    }
+
+    pub fn apply_env_overrides(&mut self) {
+        if let Ok(v) = std::env::var("VIXEL_HOST") {
+            self.host = v;
+        }
+        if let Ok(v) = std::env::var("VIXEL_PORT") {
+            if let Ok(p) = v.parse() {
+                self.port = p;
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_WORKERS") {
+            if let Ok(w) = v.parse::<usize>() {
+                if w > 0 {
+                    self.workers = w;
+                }
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_LOG_FORMAT") {
+            if v.eq_ignore_ascii_case("json") {
+                self.log_format = LogFormat::Json;
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_CACHE_MEMORY_MB") {
+            if let Ok(mb) = v.parse::<u64>() {
+                self.l1_cache_bytes = mb * 1024 * 1024;
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_PIXEL_BUDGET_MB") {
+            if let Ok(mb) = v.parse::<u64>() {
+                self.pixel_budget_bytes = mb * 1024 * 1024;
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_MAX_SRC_MB") {
+            if let Ok(mb) = v.parse::<usize>() {
+                self.max_src_bytes = mb * 1024 * 1024;
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_HMAC_KEYS") {
+            self.hmac_keys = v
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !self.hmac_keys.is_empty() && std::env::var("VIXEL_ALLOW_UNSIGNED").is_err() {
+                self.allow_unsigned = false;
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_ALLOW_UNSIGNED") {
+            self.allow_unsigned = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(v) = std::env::var("VIXEL_API_KEYS") {
+            self.api_keys = v
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        if let Ok(v) = std::env::var("VIXEL_ALLOWED_HOSTS") {
+            self.allowed_hosts = v
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        if let Ok(v) = std::env::var("VIXEL_ALLOW_PRIVATE_IPS") {
+            self.allow_private_ips =
+                matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(v) = std::env::var("VIXEL_AUTO_WEBP") {
+            self.auto_webp = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(v) = std::env::var("VIXEL_AUTO_AVIF") {
+            self.auto_avif = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(v) = std::env::var("VIXEL_FS_ROOT") {
+            if !v.trim().is_empty() {
+                self.fs_root = Some(PathBuf::from(v));
+            }
+        }
+        if let Ok(v) = std::env::var("VIXEL_L2_BACKEND") {
+            self.l2_cache.backend = match v.to_ascii_lowercase().as_str() {
+                "disk" | "fs" => L2Backend::Disk,
+                "redis" => L2Backend::Redis,
+                "s3" => L2Backend::S3,
+                _ => L2Backend::None,
+            };
+        }
+        if let Ok(v) = std::env::var("VIXEL_L2_DISK_DIR") {
+            self.l2_cache.disk_dir = PathBuf::from(v);
+        }
+        if let Ok(v) = std::env::var("VIXEL_REDIS_URL") {
+            self.l2_cache.redis_url = Some(v);
+        }
+        if let Ok(bucket) = std::env::var("VIXEL_S3_BUCKET") {
+            if !bucket.is_empty() {
+                self.s3 = Some(S3Config {
+                    bucket,
+                    region: std::env::var("VIXEL_S3_REGION")
+                        .unwrap_or_else(|_| "us-east-1".to_string()),
+                    endpoint: std::env::var("VIXEL_S3_ENDPOINT").ok(),
+                    access_key_id: std::env::var("VIXEL_S3_ACCESS_KEY").ok(),
+                    secret_access_key: std::env::var("VIXEL_S3_SECRET_KEY").ok(),
+                    root: std::env::var("VIXEL_S3_ROOT").ok(),
+                });
+            }
+        }
+    }
+}

@@ -1,0 +1,58 @@
+# vixel configuration example
+# Every setting can also be overridden via VIXEL_* environment variables.
+
+host = "0.0.0.0"
+port = 8080
+# Set to 0 or omit to auto-detect from Docker cgroup cpu.max / host CPUs
+workers = 0
+log_format = "pretty" # "pretty" or "json"
+
+# Memory & DoS Guardrails (auto-sized from cgroup memory.max if omitted)
+l1_cache_bytes = 268435456       # 256 MiB in-memory zero-copy Bytes cache
+pixel_budget_bytes = 536870912   # 512 MiB byte-weighted concurrent pixel budget
+max_src_bytes = 33554432         # 32 MiB max upstream download / upload
+max_src_dimension = 16384        # Max width/height in pixels
+max_src_pixels = 100000000       # 100 MP max resolution
+queue_timeout_ms = 5000
+
+# Content Negotiation & Output Defaults
+auto_webp = true
+auto_avif = false
+default_quality = 82
+strip_metadata = true
+cache_control = "public, max-age=31536000, immutable"
+
+# Security & Authentication
+hmac_keys = []                   # e.g. ["primary-secret-key", "old-rollover-key"]
+allow_unsigned = true            # Automatically defaults to false if hmac_keys is non-empty
+api_keys = []                    # Optional API keys for /resize, /pipeline, POST endpoints
+allowed_hosts = []               # Glob patterns, e.g. ["*.example.com", "images.unsplash.com"]
+allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 SSRF at DNS connect
+
+# Sources
+http_timeout_secs = 15
+http_user_agent = "vixel/0.1.0"
+# fs_root = "/var/lib/vixel/images"
+
+# Optional S3 / Cloudflare R2 / MinIO Source
+# [s3]
+# bucket = "media"
+# region = "us-east-1"
+# endpoint = "http://minio:9000"
+# access_key_id = "minioadmin"
+# secret_access_key = "minioadmin"
+
+# Optional L2 Persistent / Shared Cache
+[l2_cache]
+backend = "none"                 # "none" | "disk" | "redis" | "s3"
+ttl_secs = 86400
+disk_dir = "/var/cache/vixel"
+# redis_url = "redis://redis:6379"
+s3_prefix = "vixel-cache/"
+
+# Named Watermark Presets for /px/... proxy URLs (e.g. wm:copyright)
+[watermarks.copyright]
+text = "© Vixel Media"
+opacity = 0.65
+position = "southeast"
+scale = 0.04

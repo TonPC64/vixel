@@ -1,0 +1,41 @@
+services:
+  vixel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/tonpc64/vixel:local
+    ports:
+      - "8080:8080"
+    environment:
+      VIXEL_HOST: "0.0.0.0"
+      VIXEL_PORT: "8080"
+      VIXEL_LOG_FORMAT: "json"
+      VIXEL_AUTO_WEBP: "true"
+      VIXEL_AUTO_AVIF: "false"
+      VIXEL_ALLOW_UNSIGNED: "true"
+      # Uncomment to enable Redis L2 shared cache:
+      # VIXEL_L2_BACKEND: "redis"
+      # VIXEL_REDIS_URL: "redis://redis:6379"
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 512M
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["full"]
+    ports:
+      - "6379:6379"
+
+  minio:
+    image: minio/minio:latest
+    profiles: ["full"]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
