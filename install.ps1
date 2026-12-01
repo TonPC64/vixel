@@ -84,6 +84,12 @@ try {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $ExeDest = Join-Path $InstallDir "vixel.exe"
     Copy-Item -Path (Join-Path $TmpDir "$AssetBase\vixel.exe") -Destination $ExeDest -Force
+    $ServerExe = Join-Path $TmpDir "$AssetBase\vixel-server.exe"
+    if (Test-Path $ServerExe) {
+        $ServerDest = Join-Path $InstallDir "vixel-server.exe"
+        Copy-Item -Path $ServerExe -Destination $ServerDest -Force
+        Write-Host "==> Installed vixel-server to $ServerDest" -ForegroundColor Green
+    }
 
     $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if ($UserPath -notlike "*$InstallDir*") {

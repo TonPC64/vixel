@@ -8,6 +8,7 @@ use image::codecs::tiff::TiffEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use jpeg_encoder::{ColorType as JpegColor, Encoder as JpegEncoder, SamplingFactor};
+#[cfg(not(target_arch = "wasm32"))]
 use rgb::FromSlice;
 use std::io::Cursor;
 
@@ -64,6 +65,7 @@ pub fn encode_buffer(
                     .map_err(|e| AppError::Processing(format!("webp encode error: {e}")))
             })
         }
+        #[cfg(not(target_arch = "wasm32"))]
         ResolvedFormat::Avif => {
             buf.ensure_rgb_or_rgba();
             let enc = ravif::Encoder::new()
@@ -91,6 +93,8 @@ pub fn encode_buffer(
 
             Ok(Bytes::from(res.avif_file))
         }
+        #[cfg(target_arch = "wasm32")]
+        ResolvedFormat::Avif => Err(AppError::UnsupportedFormat("AVIF output".into())),
         ResolvedFormat::Gif => {
             buf.ensure_rgba8();
             encode_with_scratch(est_cap, |out| {

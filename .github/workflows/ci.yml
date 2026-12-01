@@ -35,6 +35,36 @@ jobs:
       - name: Run doc tests
         run: cargo test --doc
 
+  wasm:
+    name: Build and smoke-test WebAssembly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Read locked wasm-bindgen version
+        id: bindgen
+        run: echo "version=$(cargo pkgid --locked wasm-bindgen | sed 's/.*@//')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - name: Build and test the browser module
+        run: |
+          make wasm
+          node tests/wasm_smoke.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vixel-web
+          path: target/vixel-web/
+          if-no-files-found: error
+
   coverage:
     name: Code Coverage (llvm-cov)
     runs-on: ubuntu-latest

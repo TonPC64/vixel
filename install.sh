@@ -252,6 +252,14 @@ main() {
     log "Installed ${BIN_NAME} to ${INSTALL_DIR}/${BIN_NAME}"
     "${INSTALL_DIR}/${BIN_NAME}" --version || true
 
+    SERVER_BIN_NAME="vixel-server${BIN_NAME#vixel}"
+    SERVER_BIN_SRC="${TMP_DIR}/${ASSET_BASE}/${SERVER_BIN_NAME}"
+    if [ -f "$SERVER_BIN_SRC" ]; then
+        chmod +x "$SERVER_BIN_SRC"
+        cp "$SERVER_BIN_SRC" "${INSTALL_DIR}/${SERVER_BIN_NAME}"
+        log "Installed ${SERVER_BIN_NAME} to ${INSTALL_DIR}/${SERVER_BIN_NAME}"
+    fi
+
     case ":${PATH}:" in
         *":${INSTALL_DIR}:"*) ;;
         *)

@@ -26,13 +26,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install vixel release CLI (load driver)
+      - name: Install vixel release binaries (load driver)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x ./install.sh
           VIXEL_INSTALL_DIR=/usr/local/bin ./install.sh
-          vixel doctor
+          load_driver="$(command -v vixel-server || command -v vixel)"
+          "$load_driver" doctor
+          echo "VIXEL_BIN=$load_driver" >> "$GITHUB_ENV"
 
       - name: Pull vixel image
         run: docker pull "${{ github.event.inputs.image || 'ghcr.io/tonpc64/vixel:latest' }}"

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.4)"
+        description: "Release tag to publish (e.g. v0.2.0)"
         required: true
-        default: "v0.1.4"
+        default: "v0.2.0"
 
 env:
   IMAGE_NAME: ghcr.io/tonpc64/vixel
@@ -92,9 +92,9 @@ jobs:
         with:
           key: release-${{ matrix.target }}
 
-      - name: Build release binary
+      - name: Build release binaries
         shell: bash
-        run: cargo build --release --locked --target ${{ matrix.target }} --bin vixel
+        run: cargo build --release --locked --target ${{ matrix.target }} --bins
 
       - name: Package tar.gz archive (Unix)
         if: matrix.archive == 'tar.gz'
@@ -102,6 +102,9 @@ jobs:
         run: |
           mkdir -p dist/${{ matrix.asset_name }}
           cp target/${{ matrix.target }}/release/vixel dist/${{ matrix.asset_name }}/
+          if [ -f src/bin/vixel-server.rs ]; then
+            cp target/${{ matrix.target }}/release/vixel-server dist/${{ matrix.asset_name }}/
+          fi
           cp LICENSE README.md config.example.toml dist/${{ matrix.asset_name }}/
           tar -C dist -czf dist/${{ matrix.asset_name }}.tar.gz ${{ matrix.asset_name }}
 
@@ -111,6 +114,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "dist/${{ matrix.asset_name }}" | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/vixel.exe" "dist/${{ matrix.asset_name }}/"
+          if (Test-Path "src/bin/vixel-server.rs") {
+            Copy-Item "target/${{ matrix.target }}/release/vixel-server.exe" "dist/${{ matrix.asset_name }}/" -ErrorAction Stop
+          }
           Copy-Item LICENSE, README.md, config.example.toml "dist/${{ matrix.asset_name }}/"
           Compress-Archive -Path "dist/${{ matrix.asset_name }}" -DestinationPath "dist/${{ matrix.asset_name }}.zip"
 
@@ -118,6 +124,43 @@ jobs:
         with:
           name: bin-${{ matrix.asset_name }}
           path: dist/${{ matrix.asset_name }}.${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 3
+
+  build-web:
+    name: Build Browser WebAssembly Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        if: hashFiles('src/wasm.rs') != ''
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: hashFiles('src/wasm.rs') != ''
+        with:
+          key: wasm
+      - name: Read locked wasm-bindgen version
+        id: bindgen
+        if: hashFiles('src/wasm.rs') != ''
+        run: echo "version=$(cargo pkgid --locked wasm-bindgen | sed 's/.*@//')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        if: steps.bindgen.outcome == 'success'
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - name: Package the browser module
+        if: steps.bindgen.outcome == 'success'
+        run: |
+          make wasm
+          cp LICENSE target/vixel-web/
+          tar -C target -czf vixel-web.tar.gz vixel-web
+      - uses: actions/upload-artifact@v7
+        if: steps.bindgen.outcome == 'success'
+        with:
+          name: bin-vixel-web
+          path: vixel-web.tar.gz
           if-no-files-found: error
           retention-days: 3
 
@@ -317,7 +360,7 @@ jobs:
   # ---------------------------------------------------------------------------
   github-release:
     name: Create GitHub Release
-    needs: [build-app, publish-docker]
+    needs: [build-app, build-web, publish-docker]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -359,11 +402,26 @@ jobs:
           \`\`\`
           EOF
           )
+          if [ -f vixel-web.tar.gz ]; then
+            NOTES_HEADER="$(cat <<'EOF'
+          ### Local CLI and server
+
+          Use `vixel img process` for local files. Move `serve`, `sign`, `doctor`, and `bench` invocations to `vixel-server`. Use `vixel-server --config` (or `-C`) for a custom server config.
+
+          ### Browser WebAssembly
+
+          Download `vixel-web.tar.gz` for the browser module and its TypeScript declarations. See the [browser example](https://github.com/TonPC64/vixel#webassembly-in-the-browser) for setup.
+          EOF
+          )
+
+          $NOTES_HEADER"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" * --clobber
           else
             gh release create "$TAG" * \
               --title "vixel ${TAG}" \
+              --verify-tag \
               --generate-notes \
               --notes "$NOTES_HEADER"
           fi

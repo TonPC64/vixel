@@ -21,14 +21,14 @@ COPY benches ./benches
 # Build release binary and strip build artifacts in the same layer so Cloud Shell / Cloud Build disks never fill up
 RUN CARGO_PROFILE_RELEASE_LTO="${CARGO_LTO}" \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_CGU}" \
-    cargo build --release --locked --bin vixel && \
-    cp target/release/vixel /usr/local/bin/vixel && \
+    cargo build --release --locked --bin vixel-server && \
+    cp target/release/vixel-server /usr/local/bin/vixel-server && \
     rm -rf target /usr/local/cargo/registry /usr/local/cargo/git
 
 # Non-root Distroless runtime (~15.9 MB total image)
 FROM gcr.io/distroless/cc-debian12:nonroot
 
-COPY --from=builder /usr/local/bin/vixel /usr/local/bin/vixel
+COPY --from=builder /usr/local/bin/vixel-server /usr/local/bin/vixel-server
 
 # Note: Do NOT set VIXEL_PORT here so Google Cloud Run / PaaS `PORT` env var is respected automatically
 ENV VIXEL_HOST=0.0.0.0 \
@@ -38,5 +38,5 @@ ENV VIXEL_HOST=0.0.0.0 \
 EXPOSE 8080
 USER nonroot:nonroot
 
-ENTRYPOINT ["/usr/local/bin/vixel"]
+ENTRYPOINT ["/usr/local/bin/vixel-server"]
 CMD ["serve"]

@@ -13,16 +13,16 @@ CPUS="${BENCH_CPUS:-4}"
 
 mkdir -p "$FIXTURES_DIR" "$RESULTS_DIR"
 
-# Locate or build vixel CLI (used only as the async HTTP load generator)
+# Locate or build the async HTTP load generator.
 if [ -n "${VIXEL_BIN:-}" ] && [ -x "${VIXEL_BIN}" ]; then
     echo "==> [1/5] Using prebuilt vixel binary at $VIXEL_BIN"
-elif command -v vixel >/dev/null 2>&1; then
-    VIXEL_BIN="$(command -v vixel)"
-    echo "==> [1/5] Using installed vixel binary at $VIXEL_BIN"
+elif command -v vixel-server >/dev/null 2>&1; then
+    VIXEL_BIN="$(command -v vixel-server)"
+    echo "==> [1/5] Using installed vixel-server at $VIXEL_BIN"
 else
-    echo "==> [1/5] Building release vixel binary..."
-    cargo build --release --manifest-path "$ROOT_DIR/Cargo.toml"
-    VIXEL_BIN="$ROOT_DIR/target/release/vixel"
+    echo "==> [1/5] Building release vixel-server binary..."
+    cargo build --release --bin vixel-server --manifest-path "$ROOT_DIR/Cargo.toml"
+    VIXEL_BIN="$ROOT_DIR/target/release/vixel-server"
 fi
 
 echo "==> [2/5] Fetching real-world photographic test images from picsum.photos..."
@@ -111,7 +111,7 @@ run_target_bench() {
     local sampler_pid=$!
 
     local json_out
-    json_out=$("$VIXEL_BIN" bench --url "$url" -c "$concurrency" -d "$duration" --json)
+    json_out=$("$VIXEL_BIN" bench --url "$url" --concurrency "$concurrency" -d "$duration" --json)
 
     kill "$sampler_pid" >/dev/null 2>&1 || true
     wait "$sampler_pid" 2>/dev/null || true

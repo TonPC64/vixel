@@ -132,7 +132,7 @@ See the measured image digest, methodology, and full tables in [benchmarks/RESUL
 
 ### 1. Universal One-Line Installer (All Supported Devices)
 
-Auto-detects your OS and CPU architecture (`Linux x86_64` static `musl`, `Linux arm64` / Raspberry Pi / AWS Graviton, `macOS Apple Silicon`, `macOS Intel`, or `Windows x86_64`), verifies `SHA256SUMS.txt`, and installs `vixel`:
+Auto-detects your OS and CPU architecture (`Linux x86_64` static `musl`, `Linux arm64` / Raspberry Pi / AWS Graviton, `macOS Apple Silicon`, `macOS Intel`, or `Windows x86_64`), verifies `SHA256SUMS.txt`, and installs the binaries in the release archive. Release `v0.2.0` ships separate `vixel` and `vixel-server` binaries.
 
 **Linux, macOS, Raspberry Pi, WSL:**
 ```bash
@@ -156,33 +156,33 @@ Requires Rust `1.87+` (and `nasm` on `x86_64` hosts for `rav1e` AVX2 assembly):
 # Install directly from Git via Cargo
 cargo install --git https://github.com/TonPC64/vixel.git --locked
 
-# Or clone and build a native release binary
+# Or clone and build both native binaries
 git clone https://github.com/TonPC64/vixel.git
 cd vixel
 cargo build --release
-./target/release/vixel serve --port 8080
+./target/release/vixel-server serve --port 8080
 ```
 
 ### 3. Docker Variants (Debian & Alpine · Multi-Version · `amd64` + `arm64`)
 
 Every release publishes multi-arch (`linux/amd64` + `linux/arm64`) manifests in two base flavours across full SemVer tags:
 
-| Variant | Tags (`X.Y.Z` = e.g. `0.1.4`) | Base Image | Use Case |
+| Variant | Tags (`X.Y.Z` = e.g. `0.2.0`) | Base Image | Use Case |
 | :--- | :--- | :--- | :--- |
 | **Debian (Distroless)** | `:debian`, `:bookworm`, `:X.Y.Z`, `:X.Y`, `:X`, `:X.Y.Z-bookworm` | `gcr.io/distroless/cc-debian12:nonroot` (~15.9 MB) | Hardened production runtime (no shell/package manager) |
 | **Alpine (Default)** | `:latest`, `:alpine`, `:alpine3.24`, `:alpine3.23`, `:alpine3.22`, `:alpine3.21`, `:X.Y.Z-alpine`, `:X.Y.Z-alpine3.24`..`3.21` | `alpine:3.24` (default) / `3.23` / `3.22` / `3.21` (~15 MB, static `musl`) | Environments preferring Alpine or interactive `/bin/sh` debugging |
 
 ```bash
 # Debian Distroless
-docker pull ghcr.io/tonpc64/vixel:0.1.4
+docker pull ghcr.io/tonpc64/vixel:0.2.0
 
 # Alpine variants (3.24 default, 3.23, 3.22, 3.21)
 docker pull ghcr.io/tonpc64/vixel:latest
 docker pull ghcr.io/tonpc64/vixel:alpine
-docker pull ghcr.io/tonpc64/vixel:0.1.4-alpine3.24
-docker pull ghcr.io/tonpc64/vixel:0.1.4-alpine3.23
-docker pull ghcr.io/tonpc64/vixel:0.1.4-alpine3.22
-docker pull ghcr.io/tonpc64/vixel:0.1.4-alpine3.21
+docker pull ghcr.io/tonpc64/vixel:0.2.0-alpine3.24
+docker pull ghcr.io/tonpc64/vixel:0.2.0-alpine3.23
+docker pull ghcr.io/tonpc64/vixel:0.2.0-alpine3.22
+docker pull ghcr.io/tonpc64/vixel:0.2.0-alpine3.21
 
 # Build Debian or any Alpine version locally
 docker build -f Dockerfile -t vixel:bookworm .
@@ -211,7 +211,7 @@ docker compose up -d
 Sign a transformation path for direct CDN and browser `<img src>` delivery:
 
 ```bash
-$ vixel sign --key my-primary-secret "300x200,smart,q85/https://picsum.photos/id/1015/1920/1080.jpg"
+$ vixel-server sign --key my-primary-secret "300x200,smart,q85/https://picsum.photos/id/1015/1920/1080.jpg"
 /px/7rB1xL9.../300x200,smart,q85/https://picsum.photos/id/1015/1920/1080.jpg
 ```
 
@@ -256,19 +256,50 @@ Endpoints: `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/t
 
 ---
 
-## CLI
+## Local Image CLI and Server Commands
 
 ```bash
-# Inspect detected CPU SIMD instructions, cgroup limits, and memory budgets
-vixel doctor
-
 # Download a sample photo and process it locally from the CLI
 curl -fsSL "https://picsum.photos/id/1025/1600/1200.jpg" -o sample.jpg
-vixel process sample.jpg -o output.webp --width 800 --height 600 --fit smart -q 82
+vixel img process sample.jpg -o output.webp --width 800 --height 600 --fit smart -q 82
+
+# Start the server and inspect CPU SIMD instructions, cgroup limits, and memory budgets
+vixel-server serve --port 8080
+vixel-server doctor
 
 # Built-in async HTTP load & latency benchmark tool
-vixel bench --url "http://localhost:8080/px/unsafe/300x200/https://picsum.photos/id/1025/1600/1200.jpg" -c 64 -d 10
+vixel-server bench --url "http://localhost:8080/px/unsafe/300x200/https://picsum.photos/id/1025/1600/1200.jpg" -c 64 -d 10
 ```
+
+The server accepts a custom TOML file via `--config` or `-C`. The local image CLI uses `--config` or `-c`.
+
+## WebAssembly in the Browser
+
+Resize and convert local files in the browser with Vixel's Rust image pipeline. Extract the release archive to get the `vixel-web/` directory. [Download vixel-web.tar.gz](https://github.com/TonPC64/vixel/releases/latest/download/vixel-web.tar.gz)
+
+Build the same bundle from source with Rust and wasm-bindgen.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version "$(cargo pkgid --locked wasm-bindgen | sed 's/.*@//')"
+make wasm
+```
+
+Serve the files from `vixel-web/` (or `target/vixel-web/` for a source build) together over HTTP. The module accepts and returns image bytes as a `Uint8Array`.
+
+```js
+import init, { resize } from "./vixel-web/vixel.js";
+
+await init();
+
+async function makeThumbnail(file) {
+  const input = new Uint8Array(await file.arrayBuffer());
+  const output = resize(input, 800, 600, "webp");
+  return new Blob([output], { type: "image/webp" });
+}
+```
+
+`resize` applies EXIF orientation and fits the image inside the requested box without upscaling. It reads JPEG, PNG, WebP, GIF, TIFF, BMP, and ICO and writes JPEG, PNG, lossless WebP, GIF, and TIFF. Animated inputs produce a still image. An optional fifth argument sets JPEG quality from 1 to 100 (default 82). The module accepts inputs up to 32 MiB, 24 megapixels, and 8192 pixels per side. Use a Web Worker to keep the UI responsive while processing large images.
 
 ## License
 

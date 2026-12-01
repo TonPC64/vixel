@@ -1,8 +1,10 @@
+#[cfg(not(target_arch = "wasm32"))]
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+#[cfg(not(target_arch = "wasm32"))]
 use serde::Serialize;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -44,12 +46,14 @@ pub enum AppError {
     Internal(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
     code: u16,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl AppError {
     pub fn status_code(&self) -> StatusCode {
         match self {
@@ -69,6 +73,7 @@ impl AppError {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = self.status_code();

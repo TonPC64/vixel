@@ -3571,7 +3571,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vixel"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -3593,6 +3593,7 @@ dependencies = [
  "ipnet",
  "jpeg-decoder",
  "jpeg-encoder",
+ "js-sys",
  "kamadak-exif",
  "libjpeg-turbo-rs",
  "metrics",
@@ -3616,6 +3617,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "wasm-bindgen",
  "zune-core 0.4.12",
  "zune-jpeg 0.4.21",
 ]

@@ -8,19 +8,29 @@ pub mod resize;
 pub mod smartcrop;
 pub mod watermark;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::config::AppConfig;
-use crate::engine::decode::{ImageMetadata, decode_pixels, sniff_header};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::engine::decode::sniff_header;
+use crate::engine::decode::{ImageMetadata, decode_pixels};
 use crate::engine::encode::encode_buffer;
-use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::engine::ops::OutputFormat;
+use crate::engine::ops::{Operation, ResolvedFormat, TransformRequest};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
 use crate::error::AppError;
 use bytes::Bytes;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::sync::Semaphore;
 
 /// Granularity for the byte-weighted pixel memory semaphore: 1 permit = 64 KiB of live pixel buffers.
 /// Using 64 KiB chunks allows up to 256 TiB budgets inside Tokio's `u32` `acquire_many` permit API!
+#[cfg(not(target_arch = "wasm32"))]
 const PERMIT_UNIT_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone)]
@@ -31,6 +41,7 @@ pub struct TransformOutput {
     pub height: u32,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 pub struct ImageEngine {
     max_src_dimension: u32,
@@ -44,6 +55,7 @@ pub struct ImageEngine {
     total_memory_permits: u32,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ImageEngine {
     pub fn new(cfg: &AppConfig) -> Self {
         let workers = cfg.workers.max(1);
@@ -180,7 +192,7 @@ impl ImageEngine {
         Ok(out)
     }
 
-    /// Synchronous entrypoint for standalone CLI (`vixel process`) and Criterion benchmarks.
+    /// Synchronous entrypoint for the CLI (`vixel img process`) and Criterion benchmarks.
     pub fn execute_sync(
         &self,
         src_bytes: &[u8],
@@ -195,7 +207,7 @@ impl ImageEngine {
     }
 }
 
-fn run_pipeline_sync(
+pub(crate) fn run_pipeline_sync(
     src_bytes: &[u8],
     meta: &ImageMetadata,
     req: &TransformRequest,

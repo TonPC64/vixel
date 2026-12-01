@@ -1,11 +1,16 @@
 use crate::engine::buffer::{ChannelLayout, PixelBuffer};
 use crate::engine::ops::Gravity;
+#[cfg(not(target_arch = "wasm32"))]
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
+#[cfg(not(target_arch = "wasm32"))]
 static SYSTEM_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
 
+#[cfg(not(target_arch = "wasm32"))]
 fn load_optional_ttf() -> Option<FontArc> {
     SYSTEM_FONT
         .get_or_init(|| {
@@ -46,13 +51,15 @@ pub fn apply_text_watermark(
         .min(buf.width / 8)
         .min(buf.height / 8);
 
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(font) = load_optional_ttf() {
         render_ttf_watermark(buf, &font, text, px_height, margin, opacity, gravity, color);
-    } else {
-        render_builtin_bitmap_watermark(buf, text, px_height, margin, opacity, gravity, color);
+        return;
     }
+    render_builtin_bitmap_watermark(buf, text, px_height, margin, opacity, gravity, color);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 fn render_ttf_watermark(
     buf: &mut PixelBuffer,
