@@ -85,16 +85,16 @@ echo "http://localhost:8080${SIGNED_PATH}"
 | **Railway** | [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template?template=https://github.com/TonPC64/vixel) | Configured via [`railway.json`](railway.json) with `/health` probe |
 | **DigitalOcean** | [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/TonPC64/vixel/tree/main) | Configured via [`.do/deploy.template.yaml`](.do/deploy.template.yaml) |
 
-Or deploy in one CLI command to **Google Cloud Run** (`my-gcp-project` or any GCP project) or **Fly.io**:
+Or deploy in one CLI command to **Google Cloud Run** (any GCP project) or **Fly.io**:
 
 ```bash
 # Google Cloud Run — Fast (~20s) deploy via Artifact Registry (note: Cloud Run rejects ghcr.io/* directly)
-./scripts/deploy-gcp.sh my-gcp-project asia-southeast1
+./scripts/deploy-gcp.sh YOUR_PROJECT_ID asia-southeast1
 
 # Or build & deploy directly from source on Cloud Run Gen2:
 gcloud run deploy vixel \
   --source . \
-  --project my-gcp-project \
+  --project YOUR_PROJECT_ID \
   --region asia-southeast1 \
   --execution-environment gen2 \
   --memory 512Mi \
