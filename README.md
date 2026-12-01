@@ -147,7 +147,7 @@ Manual archives and checksums are also available directly on [GitHub Releases](h
 
 ### 2. Install from Git / Source
 
-Requires Rust `1.85+` (and `nasm` on `x86_64` hosts for `rav1e` AVX2 assembly):
+Requires Rust `1.87+` (and `nasm` on `x86_64` hosts for `rav1e` AVX2 assembly):
 
 ```bash
 # Install directly from Git via Cargo

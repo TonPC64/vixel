@@ -2,7 +2,7 @@
 name = "vixel"
 version = "0.1.4"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.87"
 license = "MIT"
 description = "High-velocity, minimal-memory Pure-Rust HTTP image processor, signed proxy, and CLI"
 repository = "https://github.com/TonPC64/vixel"
@@ -63,6 +63,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.16", default-features = false }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports", "async_tokio"] }
