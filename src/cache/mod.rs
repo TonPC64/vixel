@@ -133,8 +133,6 @@ impl TieredCache {
                 height: out.height,
                 etag,
             };
-            self.l1.insert(cache_key.clone(), img.clone()).await;
-            self.write_l2_background(&cache_key, &img);
             self.misses.fetch_add(1, Ordering::Relaxed);
             return Ok((img, CacheHitTier::Miss));
         }
@@ -210,6 +208,7 @@ impl TieredCache {
         }
     }
 
+    #[allow(dead_code)]
     fn write_l2_background(&self, cache_key: &str, img: &CachedImage) {
         if let Some(ref op) = self.l2 {
             let op = op.clone();

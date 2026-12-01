@@ -123,7 +123,7 @@ fn main() -> anyhow::Result<()> {
 
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(cfg.workers.max(2))
-                .max_blocking_threads((cfg.workers * 2).max(4))
+                .max_blocking_threads(cfg.workers.max(2))
                 .enable_all()
                 .build()?;
 

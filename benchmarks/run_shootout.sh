@@ -146,7 +146,9 @@ d = json.loads(raw)
 err_label = f"{d['errors']} (OOM!)" if oom == "true" else str(d['errors'])
 print(f"| **{name}** | {d['requests_per_sec']:.1f} | {d['p50_ms']:.2f} | {d['p95_ms']:.2f} | {d['p99_ms']:.2f} | {idle} MB | **{peak} MB** | {settled} MB | {err_label} | {img_mb} MB |")
 PY
-    echo "    [$scenario] $name -> $(echo "$json_out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(f"{d[\"requests_per_sec\"]:.1f} req/s, p50={d[\"p50_ms\"]:.2f}ms, p99={d[\"p99_ms\"]:.2f}ms, errs={d[\"errors\"]}")'), peak_rss=${peak_mb}MB (oom=$oom_killed), img=${img_mb}MB"
+    local summary
+    summary=$(echo "$json_out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("{:.1f} req/s, p50={:.2f}ms, p99={:.2f}ms, errs={}".format(d["requests_per_sec"], d["p50_ms"], d["p99_ms"], d["errors"]))')
+    echo "    [$scenario] $name -> $summary, peak_rss=${peak_mb}MB (oom=$oom_killed), img=${img_mb}MB"
 }
 
 rm -f "$RESULTS_DIR"/rows_*.md
