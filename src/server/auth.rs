@@ -31,7 +31,7 @@ impl SecurityGuard {
         }
     }
 
-    /// Computes URL-safe unpadded Base64 HMAC-SHA256 signature (`imageproxy` compatible).
+    /// Computes URL-safe unpadded Base64 HMAC-SHA256 signature over `<options>/<source>`.
     pub fn sign_path(secret: &str, payload: &str) -> String {
         let mut mac =
             HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key size");

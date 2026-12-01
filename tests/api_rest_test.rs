@@ -19,7 +19,7 @@ fn make_jpeg(w: u32, h: u32) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn test_imaginary_rest_upload_multipart_pipeline_and_info() {
+async fn test_rest_upload_multipart_pipeline_and_info() {
     let sys = SystemResources::detect();
     let mut cfg = AppConfig::auto_tuned(&sys);
     cfg.api_keys = vec!["my-service-token".to_string()];
