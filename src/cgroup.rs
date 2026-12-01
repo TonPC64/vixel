@@ -103,7 +103,7 @@ fn read_host_memory_bytes() -> Option<u64> {
         if let Ok(meminfo) = fs::read_to_string("/proc/meminfo") {
             for line in meminfo.lines() {
                 if let Some(rest) = line.strip_prefix("MemTotal:") {
-                    let kb_str = rest.trim().split_whitespace().next()?;
+                    let kb_str = rest.split_whitespace().next()?;
                     if let Ok(kb) = kb_str.parse::<u64>() {
                         return Some(kb * 1024);
                     }

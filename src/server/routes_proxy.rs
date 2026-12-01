@@ -67,6 +67,7 @@ pub async fn handle_proxy(
     let (cached, tier) = state
         .cache
         .get_or_compute(cache_key, bypass, move || async move {
+            let _slot = state_clone.engine.acquire_pipeline_slot().await?;
             let src_bytes = state_clone.sources.fetch(&source_ref).await?;
             state_clone
                 .engine

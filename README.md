@@ -106,20 +106,30 @@ vixel bench --url "http://localhost:8080/px/unsafe/300x200/https://..." -c 64 -d
 
 ---
 
-## Benchmarks
+## Benchmarks (`vixel` vs `imgproxy`, `truss`, `imaginary`, `imageproxy`)
+
+Containerized shootout under identical Docker cgroup constraints (`--cpus=4`), zero-latency local `nginx` origin:
+
+| Metric / Workload | `vixel` (Pure Rust) | `imgproxy` (Go+vips) | `truss` (Pure Rust) | `imaginary` (Go+vips) | `imageproxy` (Pure Go) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **Docker Image Size** | **14.9 MB** | 82.0 MB | 49.6 MB | 78.8 MB | 21.8 MB |
+| **12 MP JPEG -> 300x200 RSS** (`c=24`, 512M) | **71.8 MB** (39.8 rps) | 136.8 MB (59.4 rps) | 278.6 MB (0.7 rps) | 512.0 MB (3.8 rps) | 698.2 MB (`OOMKilled`) |
+| **1080p PNG -> WebP** (`c=16`, 512M) | **79.6 rps (69.8 MB)** | 40.2 rps (262.0 MB) | 3.0 rps (231.8 MB) | 2.7 rps (338.1 MB) | — |
+| **Warm RAM Cache `p99` Latency** (`c=128`) | **2.58 ms (1,143 rps)** | — | — | — | 96.16 ms (520 rps) |
+| **128 MB Strict Cgroup Survival** (`c=24` 12 MP) | **SURVIVED (0 OOM, 65 MB)** | `OOMKilled` | `OOMKilled` | `OOMKilled` | `OOMKilled` |
 
 Reproduce both benchmark suites locally:
 
 ```bash
-# 1. Criterion microbenchmarks + dhat live-heap ceiling test
+# 1. Criterion microbenchmarks (24.1ms vs 109.4ms = 4.54x faster) + dhat heap ceiling (1.82 MiB vs 46.88 MiB = 25.7x lower)
 cargo test --test heap_profile_test -- --nocapture
 cargo bench --bench engine_bench
 
-# 2. Containerized competitor shootout (--cpus=4 --memory=512m)
+# 2. Containerized competitor shootout (--cpus=4 --memory=512m & 128m)
 ./benchmarks/run_shootout.sh
 ```
 
-See [benchmarks/RESULTS.md](benchmarks/RESULTS.md) for full RPS, latency (`p50`/`p95`/`p99`), peak/settled container RSS, and Docker image size comparisons against Rust and Go alternatives.
+See [benchmarks/RESULTS.md](benchmarks/RESULTS.md) for full methodology and latency breakdowns.
 
 ---
 

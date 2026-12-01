@@ -38,6 +38,7 @@ pub struct ImageEngine {
     pixel_budget_bytes: u64,
     default_quality: u8,
     queue_timeout: Duration,
+    pipeline_semaphore: Arc<Semaphore>,
     worker_semaphore: Arc<Semaphore>,
     memory_semaphore: Arc<Semaphore>,
     total_memory_permits: u32,
@@ -55,10 +56,23 @@ impl ImageEngine {
             pixel_budget_bytes: cfg.pixel_budget_bytes,
             default_quality: cfg.default_quality,
             queue_timeout: Duration::from_millis(cfg.queue_timeout_ms.max(100)),
+            pipeline_semaphore: Arc::new(Semaphore::new(workers + 1)),
             worker_semaphore: Arc::new(Semaphore::new(workers)),
             memory_semaphore: Arc::new(Semaphore::new(total_memory_permits as usize)),
             total_memory_permits,
         }
+    }
+
+    pub async fn acquire_pipeline_slot(
+        &self,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, AppError> {
+        tokio::time::timeout(
+            self.queue_timeout,
+            self.pipeline_semaphore.clone().acquire_owned(),
+        )
+        .await
+        .map_err(|_| AppError::Overloaded("timed out waiting for pipeline admission slot".into()))?
+        .map_err(|_| AppError::Internal("pipeline semaphore closed".into()))
     }
 
     pub fn active_memory_budget_used_bytes(&self) -> u64 {

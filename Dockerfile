@@ -37,7 +37,8 @@ COPY --from=builder /app/target/release/vixel /usr/local/bin/vixel
 
 ENV VIXEL_HOST=0.0.0.0 \
     VIXEL_PORT=8080 \
-    VIXEL_LOG_FORMAT=json
+    VIXEL_LOG_FORMAT=json \
+    MIMALLOC_PURGE_DELAY=0
 
 EXPOSE 8080
 USER nonroot:nonroot
