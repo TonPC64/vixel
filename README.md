@@ -25,6 +25,15 @@ docker run -d --name vixel \
   ghcr.io/tonpc64/vixel:latest
 ```
 
+### Prebuilt Binaries
+
+Download standalone archives for Linux (`x86_64`, `x86_64-musl`, `aarch64`), macOS (`aarch64`, `x86_64`), and Windows (`x86_64`) from [GitHub Releases](https://github.com/TonPC64/vixel/releases):
+
+```bash
+curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-x86_64-musl.tar.gz | tar -xz
+./vixel-linux-x86_64-musl/vixel serve --port 8080
+```
+
 ### Build from Source
 
 ```bash
