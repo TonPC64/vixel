@@ -1,8 +1,8 @@
 target/
 .git/
 .github/
+docs/
+benchmarks/
 cache-data/
-benchmarks/fixtures/
-benchmarks/results/
 **/*.md
 !README.md

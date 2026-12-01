@@ -2,7 +2,122 @@
 
 Fast, low-memory HTTP image processing server, signed CDN proxy, and CLI written in 100% pure Rust.
 
-`vixel` runs with zero C/C++ codec or TLS dependencies (`libvips`, `ImageMagick`, and `OpenSSL` free) inside a **14.9 MB** non-root Distroless container image.
+`vixel` runs with zero C/C++ codec or TLS dependencies (`libvips`, `ImageMagick`, and `OpenSSL` free) inside a **14.9 MB** non-root Distroless container image published natively for **`linux/amd64`** and **`linux/arm64`**.
+
+---
+
+## Benchmark Overview
+
+![Memory Usage & Container Survival Comparison](docs/assets/bench-memory.svg)
+
+![Throughput & Latency Benchmarks](docs/assets/bench-performance.svg)
+
+Key takeaways under identical Docker cgroup constraints (`--cpus=4`):
+- **Lowest Memory Footprint**: Uses **71.8 MB** RSS under 24 concurrent 12 MP (`4000x3000`) JPEG thumbnail requests (nearly half of `imgproxy`'s 136.8 MB and 3.9x less than `truss`'s 278.6 MB).
+- **Survives Strict 128 MB Containers**: Under `--memory=128m --memory-swap=128m` with 24 concurrent 12 MP JPEGs, `vixel` completes **100% of requests with 0 OOMs (65.3 MB RSS)** while `imgproxy`, `truss`, `imageproxy`, and `imaginary` all terminate with `OOMKilled (Exit 137)`.
+- **2x Faster WebP & 37x Lower Cached Tail Latency**: Hits **79.6 req/s** on uncached 1080p PNG → WebP (vs `imgproxy` 40.2 req/s) and **2.58 ms `p99`** at 128 concurrent warm-cache connections (vs `imageproxy` 96.2 ms).
+- **Smallest Image**: **14.9 MB** Distroless image vs 49.6–82.0 MB across alternatives.
+
+Full methodology, Criterion microbenchmarks, and raw latency percentiles are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+
+---
+
+## Installation
+
+### 1. Prebuilt Release Binary (Linux, macOS, Windows)
+
+Download standalone archives (with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/TonPC64/vixel/releases):
+
+**Linux (`x86_64` static `musl` — works on any Linux distro, zero libc dependencies):**
+```bash
+curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-x86_64-musl.tar.gz | tar -xz
+sudo install -m 755 vixel-linux-x86_64-musl/vixel /usr/local/bin/vixel
+```
+
+**Linux (`arm64` / AWS Graviton / Raspberry Pi):**
+```bash
+curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-aarch64.tar.gz | tar -xz
+sudo install -m 755 vixel-linux-aarch64/vixel /usr/local/bin/vixel
+```
+
+**macOS (Apple Silicon `aarch64` or Intel `x86_64`):**
+```bash
+# Apple Silicon (M1/M2/M3/M4)
+curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-macos-aarch64.tar.gz | tar -xz
+sudo install -m 755 vixel-macos-aarch64/vixel /usr/local/bin/vixel
+
+# Intel Mac
+curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-macos-x86_64.tar.gz | tar -xz
+sudo install -m 755 vixel-macos-x86_64/vixel /usr/local/bin/vixel
+```
+
+**Windows (`x86_64` PowerShell):**
+```powershell
+Invoke-WebRequest -Uri "https://github.com/TonPC64/vixel/releases/latest/download/vixel-windows-x86_64.zip" -OutFile vixel.zip
+Expand-Archive vixel.zip -DestinationPath .
+.\vixel-windows-x86_64\vixel.exe doctor
+```
+
+---
+
+### 2. Install from Git / Source
+
+Requires Rust `1.85+` (and `nasm` on `x86_64` hosts for `rav1e` AVX2 assembly):
+
+```bash
+# Install directly from Git via Cargo
+cargo install --git https://github.com/TonPC64/vixel.git --locked
+
+# Or clone and build a native release binary
+git clone https://github.com/TonPC64/vixel.git
+cd vixel
+cargo build --release
+./target/release/vixel serve --port 8080
+```
+
+---
+
+### 3. Docker (`linux/amd64` & `linux/arm64` Multi-Platform)
+
+Official GHCR manifests include both **`linux/amd64`** (x86-64 AVX2) and **`linux/arm64`** (ARMv8 NEON / AWS Graviton / Apple Silicon):
+
+```bash
+# Docker automatically selects linux/amd64 or linux/arm64 for your host
+docker run -d --name vixel \
+  -p 8080:8080 \
+  --cpus="2" --memory="512m" \
+  -e VIXEL_HMAC_KEYS="my-primary-secret" \
+  -e VIXEL_AUTO_WEBP="true" \
+  ghcr.io/tonpc64/vixel:latest
+```
+
+Pin a specific version or target architecture explicitly:
+
+```bash
+# Pin release version
+docker pull ghcr.io/tonpc64/vixel:0.1.0
+
+# Force architecture explicitly if needed
+docker pull --platform linux/amd64 ghcr.io/tonpc64/vixel:latest
+docker pull --platform linux/arm64 ghcr.io/tonpc64/vixel:latest
+```
+
+Build and push your own multi-platform image with Docker Buildx:
+
+```bash
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  -t your-registry/vixel:custom \
+  --push .
+```
+
+Or run the included Compose stack (with optional Redis L2 cache and MinIO S3 storage via `--profile full`):
+
+```bash
+docker compose up -d
+```
+
+---
 
 ## Architecture Highlights
 
@@ -12,41 +127,7 @@ Fast, low-memory HTTP image processing server, signed CDN proxy, and CLI written
 - **Zero-Copy Tiered Cache & Coalescing**: Byte-weighted `moka` L1 RAM cache (`bytes::Bytes`) backed by optional OpenDAL L2 storage (`disk`, `redis`, `s3`), with singleflight request deduplication on cold misses.
 - **Default-Safe Fetching**: Connect-time DNS SSRF filter blocking loopback, RFC1918, link-local/IMDS (`169.254.169.254`), and IPv4-mapped IPv6 (`::ffff:127.0.0.1`) addresses; glob host allowlists; symlink-jailed local filesystem roots; constant-time HMAC-SHA256 URL verification with multi-key rotation; and header-first dimension bomb checks before pixel allocation.
 
-## Quick Start
-
-### Docker
-
-```bash
-docker run -d --name vixel \
-  -p 8080:8080 \
-  --cpus="2" --memory="512m" \
-  -e VIXEL_HMAC_KEYS="my-primary-secret" \
-  -e VIXEL_AUTO_WEBP="true" \
-  ghcr.io/tonpc64/vixel:latest
-```
-
-### Prebuilt Binaries
-
-Download standalone archives for Linux (`x86_64`, `x86_64-musl`, `aarch64`), macOS (`aarch64`, `x86_64`), and Windows (`x86_64`) from [GitHub Releases](https://github.com/TonPC64/vixel/releases):
-
-```bash
-curl -fsSL https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-x86_64-musl.tar.gz | tar -xz
-./vixel-linux-x86_64-musl/vixel serve --port 8080
-```
-
-### Build from Source
-
-```bash
-git clone https://github.com/TonPC64/vixel.git
-cd vixel
-cargo build --release
-
-# Inspect CPU SIMD features, cgroup limits, and computed memory budgets
-./target/release/vixel doctor
-
-# Start the HTTP server
-./target/release/vixel serve --port 8080
-```
+---
 
 ## HTTP API
 
@@ -94,9 +175,14 @@ curl -X POST --data-binary @photo.jpg \
 
 Endpoints: `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/thumbnail`, `/rotate`, `/autorotate`, `/flip`, `/flop`, `/blur`, `/sharpen`, `/grayscale`, `/watermark`, `/convert`, `/pipeline`, `/info`, `/health`, `/metrics`.
 
+---
+
 ## CLI
 
 ```bash
+# Inspect detected CPU SIMD instructions, cgroup limits, and memory budgets
+vixel doctor
+
 # Single-file CLI processing
 vixel process input.jpg -o output.webp --width 800 --height 600 --fit smart -q 82
 
@@ -104,27 +190,16 @@ vixel process input.jpg -o output.webp --width 800 --height 600 --fit smart -q 8
 vixel bench --url "http://localhost:8080/px/unsafe/300x200/https://..." -c 64 -d 10
 ```
 
-## Benchmarks
+---
 
-Containerized comparison under identical Docker cgroup constraints (`--cpus=4`) backed by a local `nginx` static origin:
-
-| Metric / Workload | `vixel` (Pure Rust) | `imgproxy` (Go+vips) | `truss` (Pure Rust) | `imaginary` (Go+vips) | `imageproxy` (Pure Go) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **Docker Image Size** | **14.9 MB** | 82.0 MB | 49.6 MB | 78.8 MB | 21.8 MB |
-| **12 MP JPEG -> 300x200 RSS** (`c=24`, 512M) | **71.8 MB** (39.8 rps) | 136.8 MB (59.4 rps) | 278.6 MB (0.7 rps) | 512.0 MB (3.8 rps) | 698.2 MB (`OOMKilled`) |
-| **1080p PNG -> WebP** (`c=16`, 512M) | **79.6 rps (69.8 MB)** | 40.2 rps (262.0 MB) | 3.0 rps (231.8 MB) | 2.7 rps (338.1 MB) | — |
-| **Warm RAM Cache `p99` Latency** (`c=128`) | **2.58 ms (1,143 rps)** | — | — | — | 96.16 ms (520 rps) |
-| **128 MB Strict Cgroup Survival** (`c=24` 12 MP) | **SURVIVED (0 OOM, 65 MB)** | `OOMKilled` | `OOMKilled` | `OOMKilled` | `OOMKilled` |
-
-Run locally:
+## Reproducing Benchmarks
 
 ```bash
 cargo test --test heap_profile_test -- --nocapture
 cargo bench --bench engine_bench
 ./benchmarks/run_shootout.sh
+python3 ./benchmarks/generate_charts.py
 ```
-
-Full methodology and latency breakdowns are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
 ## License
 
