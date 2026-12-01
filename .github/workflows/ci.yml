@@ -17,7 +17,7 @@ jobs:
     name: Format, Clippy & Unit/Integration Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install nasm for rav1e x86_64 SIMD assembly
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
       - uses: dtolnay/rust-toolchain@stable
@@ -39,7 +39,7 @@ jobs:
     name: Code Coverage (llvm-cov)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install nasm
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
       - uses: dtolnay/rust-toolchain@stable
@@ -61,7 +61,7 @@ jobs:
     name: Dependency Security Audit (RustSec)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: taiki-e/install-action@cargo-audit
       - name: Audit Cargo.lock against RustSec Advisory DB
         run: cargo audit
