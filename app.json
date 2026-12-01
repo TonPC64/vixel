@@ -2,6 +2,18 @@
   "name": "vixel",
   "description": "Fast, low-memory Pure-Rust HTTP image processing server and signed CDN proxy",
   "repository": "https://github.com/TonPC64/vixel",
+  "build": {
+    "skip": true
+  },
+  "hooks": {
+    "prebuild": {
+      "commands": [
+        "gcloud auth configure-docker \"${GOOGLE_CLOUD_REGION}-docker.pkg.dev\" --quiet",
+        "docker pull --platform=linux/amd64 ghcr.io/tonpc64/vixel:latest",
+        "docker tag ghcr.io/tonpc64/vixel:latest \"${IMAGE_URL}\""
+      ]
+    }
+  },
   "options": {
     "allow-unauthenticated": true,
     "memory": "512Mi",
@@ -20,10 +32,6 @@
     "VIXEL_ALLOW_UNSIGNED": {
       "description": "Allow /px/unsafe/... URLs (set to false when VIXEL_HMAC_KEYS is configured)",
       "value": "true"
-    },
-    "VIXEL_HMAC_KEYS": {
-      "description": "Optional comma-separated HMAC-SHA256 signing secrets for /px/{sig}/... URLs",
-      "required": false
     }
   }
 }

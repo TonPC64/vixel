@@ -3,6 +3,9 @@ ARG RUST_ALPINE_VERSION=3.24
 
 FROM rust:1-alpine${RUST_ALPINE_VERSION} AS builder
 
+ARG CARGO_LTO=off
+ARG CARGO_CGU=16
+
 WORKDIR /app
 
 RUN apk add --no-cache musl-dev gcc make && \
@@ -14,7 +17,9 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY benches ./benches
 
-RUN cargo build --release --locked --bin vixel && \
+RUN CARGO_PROFILE_RELEASE_LTO="${CARGO_LTO}" \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_CGU}" \
+    cargo build --release --locked --bin vixel && \
     cp target/release/vixel /usr/local/bin/vixel && \
     rm -rf target /usr/local/cargo/registry /usr/local/cargo/git
 
@@ -28,8 +33,8 @@ RUN apk add --no-cache ca-certificates tzdata && \
 
 COPY --from=builder /usr/local/bin/vixel /usr/local/bin/vixel
 
+# Note: Do NOT set VIXEL_PORT here so Google Cloud Run / PaaS `PORT` env var is respected automatically
 ENV VIXEL_HOST=0.0.0.0 \
-    VIXEL_PORT=8080 \
     VIXEL_LOG_FORMAT=json \
     MIMALLOC_PURGE_DELAY=0
 

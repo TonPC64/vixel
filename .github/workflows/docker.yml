@@ -21,6 +21,7 @@ env:
   IMAGE_NAME: ghcr.io/tonpc64/vixel
   ALPINE_VERSIONS: "3.24 3.23 3.22 3.21"
   LATEST_ALPINE: "3.24"
+  BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
 
 permissions:
   contents: read
@@ -55,6 +56,11 @@ jobs:
           context: .
           file: Dockerfile
           platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          build-args: |
+            CARGO_LTO=thin
+            CARGO_CGU=1
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=debian-${{ matrix.slug }}
           cache-to: type=gha,mode=max,scope=debian-${{ matrix.slug }}
@@ -105,7 +111,11 @@ jobs:
               docker buildx build \
                 --file Dockerfile.alpine \
                 --platform "${{ matrix.platform }}" \
+                --provenance=false \
+                --sbom=false \
                 --build-arg "ALPINE_VERSION=${ver}" \
+                --build-arg "CARGO_LTO=thin" \
+                --build-arg "CARGO_CGU=1" \
                 --cache-from "type=gha,scope=alpine-${{ matrix.slug }}" \
                 --cache-to "type=gha,mode=max,scope=alpine-${{ matrix.slug }}" \
                 --cache-to "type=local,dest=/tmp/bx-cache,mode=max" \
@@ -117,7 +127,11 @@ jobs:
               docker buildx build \
                 --file Dockerfile.alpine \
                 --platform "${{ matrix.platform }}" \
+                --provenance=false \
+                --sbom=false \
                 --build-arg "ALPINE_VERSION=${ver}" \
+                --build-arg "CARGO_LTO=thin" \
+                --build-arg "CARGO_CGU=1" \
                 --cache-from "type=local,src=/tmp/bx-cache" \
                 --output "type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true" \
                 --metadata-file "$meta_file" \

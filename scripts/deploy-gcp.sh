@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Fast (~20s) Google Cloud Run deployer for vixel.
-# Note: Cloud Run does not allow deploying `ghcr.io/*` images directly without Artifact Registry,
-# and compiling Rust from scratch in Cloud Build's small default VM is slow.
-# This script packages the prebuilt static Linux release binary into Artifact Registry via Cloud Build in seconds!
+# Fast (~15s) Google Cloud Run deployer for vixel.
+# Mirrors the public linux/amd64 release image into GCP Artifact Registry via Cloud Build
+# and deploys to Cloud Run (gracefully handling enterprise Domain Restricted Sharing org policies).
 #
 # Usage:
 #   ./scripts/deploy-gcp.sh <GCP_PROJECT_ID> [REGION] [SERVICE_NAME]
@@ -46,8 +45,18 @@ cat > "$TMP_CTX/Dockerfile" <<'EOF'
 FROM ghcr.io/tonpc64/vixel:latest
 EOF
 
-echo "==> [3/4] Building lightweight image in Cloud Build (~15s using prebuilt release binary) -> $IMAGE_URI..."
-gcloud builds submit "$TMP_CTX" --tag "$IMAGE_URI" --project "$PROJECT_ID"
+cat > "$TMP_CTX/cloudbuild.yaml" <<EOF
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "--network=cloudbuild", "-t", "${IMAGE_URI}", "."]
+images:
+  - "${IMAGE_URI}"
+EOF
+
+echo "==> [3/4] Importing prebuilt linux/amd64 image into Artifact Registry (~15s) -> $IMAGE_URI..."
+gcloud builds submit "$TMP_CTX" \
+    --config "$TMP_CTX/cloudbuild.yaml" \
+    --project "$PROJECT_ID"
 
 echo "==> [4/4] Deploying '$SERVICE' to Google Cloud Run ($REGION, Gen2, 512Mi)..."
 gcloud run deploy "$SERVICE" \
@@ -60,6 +69,22 @@ gcloud run deploy "$SERVICE" \
     --cpu 1 \
     --port 8080 \
     --set-env-vars "VIXEL_LOG_FORMAT=json,VIXEL_AUTO_WEBP=true,VIXEL_ALLOW_UNSIGNED=true" \
-    --allow-unauthenticated
+    --no-allow-unauthenticated \
+    --quiet
 
-echo "==> Deployed successfully!"
+echo "==> Enabling public unauthenticated access (if permitted by GCP Organization Policy)..."
+if gcloud run services add-iam-policy-binding "$SERVICE" \
+    --project "$PROJECT_ID" \
+    --region "$REGION" \
+    --member="allUsers" \
+    --role="roles/run.invoker" \
+    --quiet >/dev/null 2>&1; then
+    echo "==> Public access enabled (allUsers -> roles/run.invoker)."
+else
+    echo "==> Note: Your GCP Organization restricts 'allUsers' (Domain Restricted Sharing)."
+    echo "    Service is live! Test it via authenticated proxy:"
+    echo "    gcloud run services proxy $SERVICE --project $PROJECT_ID --region $REGION --port 8080"
+fi
+
+SERVICE_URL="$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+echo "==> Deployed successfully: ${SERVICE_URL}"
