@@ -1,5 +1,9 @@
 # Benchmark Shootout: `vixel` vs Rust & Go Image Servers
 
+![Memory Usage & Container Survival Comparison](../docs/assets/bench-memory.svg)
+
+![Throughput & Latency Benchmarks](../docs/assets/bench-performance.svg)
+
 All containers executed under identical Docker cgroup constraints (`--cpus=4 --memory=512m`, plus a strict `--memory=128m --memory-swap=128m` survival test in Workload 4) backed by a local zero-latency `nginx:alpine` static origin container on an isolated Docker bridge network.
 
 ---
