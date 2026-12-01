@@ -1,0 +1,30 @@
+name: Stage Profile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    name: Per-stage timing on real photos (single thread)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install nasm
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch real photos
+        run: |
+          mkdir -p /tmp/photos
+          curl -fsSL "https://picsum.photos/id/1015/4000/3000.jpg" -o /tmp/photos/photo_12mp.jpg
+          curl -fsSL "https://picsum.photos/id/1025/1920/1080.jpg" -o /tmp/photos/photo_1080p.jpg
+      - name: Stage profile
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)"
+          cargo run --release --locked --example stage_profile -- \
+            /tmp/photos/photo_1080p.jpg 600 400 \
+            /tmp/photos/photo_12mp.jpg 300 200 | tee profile.md
+          cat profile.md >> "$GITHUB_STEP_SUMMARY"
