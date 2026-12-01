@@ -6,7 +6,7 @@
 
 Fast, low-memory HTTP image processing server, signed CDN proxy, and CLI written in 100% pure Rust.
 
-`vixel` runs with zero C/C++ codec or TLS dependencies (`libvips`, `ImageMagick`, and `OpenSSL` free) inside a **14.9 MB** non-root Distroless container image published natively for **`linux/amd64`** and **`linux/arm64`**.
+`vixel` runs with zero C/C++ codec or TLS dependencies (`libvips`, `ImageMagick`, and `OpenSSL` free) inside a **~15 MB** non-root container image published natively for **`linux/amd64`** and **`linux/arm64`** in both **Debian (Distroless)** and **Alpine** variants.
 
 ---
 
@@ -105,17 +105,18 @@ fly launch --copy-config --yes
 
 ## Benchmark Overview
 
-![Memory Usage & Container Survival Comparison](docs/assets/bench-memory.svg)
+Measured on dedicated 4-vCPU Linux `x86_64` (cgroup v2, `--cpus=4 --memory=512m`) using real camera photographs from `picsum.photos` (`4000x3000` 12 MP & `1920x1080` 1080p) at identical `JPEG q=82` output settings:
 
-![Throughput & Latency Benchmarks](docs/assets/bench-performance.svg)
+![Real-Photo Throughput Comparison](docs/assets/bench-performance.svg)
 
-Key takeaways under identical Docker cgroup constraints (`--cpus=4`):
-- **Lowest Memory Footprint**: Uses **71.8 MB** RSS under 24 concurrent 12 MP (`4000x3000`) JPEG thumbnail requests (nearly half of `imgproxy`'s 136.8 MB and 3.9x less than `truss`'s 278.6 MB).
-- **Survives Strict 128 MB Containers**: Under `--memory=128m --memory-swap=128m` with 24 concurrent 12 MP JPEGs, `vixel` completes **100% of requests with 0 OOMs (65.3 MB RSS)** while `imgproxy`, `truss`, `imageproxy`, and `imaginary` all terminate with `OOMKilled (Exit 137)`.
-- **2x Faster WebP & 37x Lower Cached Tail Latency**: Hits **79.6 req/s** on uncached 1080p PNG → WebP (vs `imgproxy` 40.2 req/s) and **2.58 ms `p99`** at 128 concurrent warm-cache connections (vs `imageproxy` 96.2 ms).
-- **Smallest Image**: **14.9 MB** Distroless image vs 49.6–82.0 MB across alternatives.
+![Memory Footprint & Container Size](docs/assets/bench-memory.svg)
 
-Full methodology, Criterion microbenchmarks, and raw latency percentiles are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+Summary of measured trade-offs:
+- **Fastest Memory-Safe Pure-Rust / Pure-Go Server**: **2.2x–3.3x faster than `truss`** (`79.2` vs `35.8 req/s` on 1080p; `18.6` vs `5.7 req/s` on 12 MP) and **3.8x faster than `imageproxy`** (`79.2` vs `20.7 req/s`; `imageproxy` and `imaginary` hit the 512 MB OOM limit on 12 MP bursts).
+- **Honest Comparison vs C `libvips` (`imgproxy`)**: `imgproxy`'s C `libjpeg-turbo` + `libvips` pipeline is ~20–25% faster on raw uncached JPEG RPS (`100.3` vs `79.2 req/s` on 1080p; `23.3` vs `18.6 req/s` on 12 MP), while `vixel` reaches ~80% of C `libvips` throughput in **100% pure Rust** with **37% lower peak cgroup RAM** (`270.7 MB` vs `432.7 MB`), **2.9x lower settled post-burst RSS** (`117.4 MB` vs `342.0 MB`), and a **5.3x smaller container** (`15.9 MB` vs `85.0 MB`).
+- **Built-in Zero-Copy L1 RAM Cache**: Serves **25,510 req/s** (`p99 = 5.51 ms` at `c=64`) vs `imageproxy` **3,409 req/s** (`p99 = 60.24 ms`).
+
+Full methodology, verifiable GitHub Actions run logs, and raw percentile tables are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
 ---
 
@@ -154,15 +155,31 @@ cargo build --release
 ./target/release/vixel serve --port 8080
 ```
 
-### 3. Multi-Platform Docker Buildx & Compose
+### 3. Docker Variants (Debian & Alpine · Multi-Version · `amd64` + `arm64`)
+
+Every release publishes multi-arch (`linux/amd64` + `linux/arm64`) manifests in two base flavours across full SemVer tags:
+
+| Variant | Tags (`X.Y.Z` = e.g. `0.1.0`) | Base Image | Use Case |
+| :--- | :--- | :--- | :--- |
+| **Debian (Default)** | `:latest`, `:debian`, `:bookworm`, `:X.Y.Z`, `:X.Y`, `:X`, `:X.Y.Z-bookworm` | `gcr.io/distroless/cc-debian12:nonroot` (~15.9 MB) | Hardened production runtime (no shell/package manager) |
+| **Alpine** | `:alpine`, `:alpine3.21`, `:X.Y.Z-alpine`, `:X.Y-alpine`, `:X-alpine`, `:X.Y.Z-alpine3.21` | `alpine:3.21` non-root (~15 MB, static `musl`) | Environments preferring Alpine or interactive `/bin/sh` debugging |
 
 ```bash
-# Pull explicit platform if needed
-docker pull --platform linux/amd64 ghcr.io/tonpc64/vixel:latest
-docker pull --platform linux/arm64 ghcr.io/tonpc64/vixel:latest
+# Default Debian Distroless (pinned version or latest)
+docker pull ghcr.io/tonpc64/vixel:0.1.0
+docker pull ghcr.io/tonpc64/vixel:latest
 
-# Build and push your own multi-platform image
-docker buildx build --platform linux/amd64,linux/arm64 -t your-registry/vixel:custom --push .
+# Alpine variant (static musl + /bin/sh)
+docker pull ghcr.io/tonpc64/vixel:0.1.0-alpine
+docker pull ghcr.io/tonpc64/vixel:alpine
+
+# Force target platform explicitly if needed
+docker pull --platform linux/amd64 ghcr.io/tonpc64/vixel:0.1.0-alpine
+docker pull --platform linux/arm64 ghcr.io/tonpc64/vixel:0.1.0-alpine
+
+# Build Debian or Alpine images locally
+docker build -f Dockerfile -t vixel:bookworm .
+docker build -f Dockerfile.alpine -t vixel:alpine .
 
 # Run Docker Compose stack (add --profile full for Redis L2 cache + MinIO S3 storage)
 docker compose up -d

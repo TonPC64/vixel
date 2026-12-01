@@ -129,10 +129,19 @@ impl AppConfig {
             half_ram.clamp(64 * 1024 * 1024, 2 * 1024 * 1024 * 1024)
         };
 
+        // Cap default worker concurrency inside tight-memory containers (~64 MiB per worker)
+        // so e.g. a 128 MiB pod on a 32-core Kubernetes node spawns 2 workers instead of 32.
+        let ram_worker_cap = (sys.effective_memory_bytes / (64 * 1024 * 1024)).max(1) as usize;
+        let workers = if sys.in_container {
+            sys.effective_cpus.min(ram_worker_cap).max(1)
+        } else {
+            sys.effective_cpus
+        };
+
         Self {
             host: "0.0.0.0".to_string(),
             port: 8080,
-            workers: sys.effective_cpus,
+            workers,
             log_format: LogFormat::Pretty,
             l1_cache_bytes,
             pixel_budget_bytes,

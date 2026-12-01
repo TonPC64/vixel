@@ -1,78 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 490" width="920" height="490" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 540" width="920" height="540" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
   <defs>
-    <linearGradient id="bgGrad2" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="bgPerf" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#0f172a"/>
       <stop offset="100%" stop-color="#1e293b"/>
     </linearGradient>
-    <linearGradient id="blueGrad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#0ea5e9"/>
-      <stop offset="100%" stop-color="#38bdf8"/>
-    </linearGradient>
-    <linearGradient id="greenGrad" x1="0" y1="0" x2="1" y2="0">
+    <linearGradient id="vixelBlue" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#10b981"/>
       <stop offset="100%" stop-color="#34d399"/>
     </linearGradient>
-    <linearGradient id="slateGrad" x1="0" y1="0" x2="1" y2="0">
+    <linearGradient id="cLibGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+    <linearGradient id="peerSlate" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#475569"/>
       <stop offset="100%" stop-color="#64748b"/>
     </linearGradient>
+    <linearGradient id="oomRed" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#991b1b"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </linearGradient>
   </defs>
 
-  <!-- Card Background -->
-  <rect width="920" height="490" rx="16" fill="url(#bgGrad2)" stroke="#334155" stroke-width="1.5"/>
+  <rect width="920" height="540" rx="16" fill="url(#bgPerf)" stroke="#334155" stroke-width="1.5"/>
 
-  <!-- Header -->
-  <text x="36" y="44" fill="#f8fafc" font-size="20" font-weight="700">Throughput &amp; Latency Benchmarks</text>
-  <text x="36" y="68" fill="#94a3b8" font-size="13">Containerized shootout (--cpus=4 --memory=512m) + Criterion single-core engine microbenchmarks</text>
+  <text x="36" y="42" fill="#f8fafc" font-size="20" font-weight="700">Real-Photo Throughput Comparison (Linux x86_64, 4 vCPU, 512 MB)</text>
+  <text x="36" y="65" fill="#94a3b8" font-size="13">Real camera JPEGs from picsum.photos · Identical JPEG q=82 output · c=8 uncached · Higher req/s is better</text>
 
-  <!-- ==================== SECTION 1: PNG -> WebP Throughput ==================== -->
-  <rect x="28" y="88" width="864" height="184" rx="12" fill="#0f172a" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="48" y="116" fill="#e2e8f0" font-size="15" font-weight="600">1. Cold 1080p PNG → WebP Throughput (1920x1080 → 600x338, c=16, uncached)</text>
-  <text x="872" y="116" fill="#38bdf8" font-size="12" font-weight="600" text-anchor="end">HIGHER IS BETTER ↑</text>
+  <!-- ==================== PANEL 1: 1080p Camera JPEG -> 600x400 ==================== -->
+  <rect x="28" y="84" width="864" height="206" rx="12" fill="#0f172a" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
+  <text x="48" y="112" fill="#e2e8f0" font-size="15" font-weight="600">1. Cold 1080p Photo Resize (1920x1080 → 600x400 JPEG q=82, uncached)</text>
+  <text x="872" y="112" fill="#94a3b8" font-size="12" font-weight="600" text-anchor="end">HIGHER IS BETTER ↑</text>
 
-  <!-- Max 79.6 rps -> 500px -->
-  <text x="210" y="152" fill="#38bdf8" font-size="13" font-weight="700" text-anchor="end">vixel (Pure Rust)</text>
-  <rect x="224" y="137" width="500" height="22" rx="5" fill="url(#blueGrad)"/>
-  <text x="734" y="153" fill="#38bdf8" font-size="13" font-weight="700">79.6 req/s  (2.0x faster)</text>
+  <!-- Scale: 100.3 req/s = 460px -->
+  <text x="216" y="146" fill="#93c5fd" font-size="13" font-weight="600" text-anchor="end">imgproxy (Go + C libvips)</text>
+  <rect x="230" y="131" width="460" height="22" rx="5" fill="url(#cLibGrad)"/>
+  <text x="700" y="147" fill="#93c5fd" font-size="13" font-weight="600">100.3 req/s  (p50: 78ms)</text>
 
-  <text x="210" y="186" fill="#cbd5e1" font-size="13" font-weight="500" text-anchor="end">imgproxy (Go + libvips)</text>
-  <rect x="224" y="171" width="252" height="22" rx="5" fill="url(#slateGrad)"/>
-  <text x="486" y="187" fill="#cbd5e1" font-size="13">40.2 req/s</text>
+  <text x="216" y="180" fill="#34d399" font-size="13" font-weight="700" text-anchor="end">vixel (100% Pure Rust)</text>
+  <rect x="230" y="165" width="363" height="22" rx="5" fill="url(#vixelBlue)"/>
+  <text x="603" y="181" fill="#34d399" font-size="13" font-weight="700">79.2 req/s  (p50: 100ms — Fastest Pure-Rust/Go)</text>
 
-  <text x="210" y="220" fill="#cbd5e1" font-size="13" font-weight="500" text-anchor="end">truss (Pure Rust)</text>
-  <rect x="224" y="205" width="19" height="22" rx="4" fill="url(#slateGrad)"/>
-  <text x="253" y="221" fill="#cbd5e1" font-size="13">3.0 req/s</text>
+  <text x="216" y="214" fill="#cbd5e1" font-size="13" text-anchor="end">imaginary (Go + C libvips)</text>
+  <rect x="230" y="199" width="187" height="22" rx="5" fill="url(#peerSlate)"/>
+  <text x="427" y="215" fill="#cbd5e1" font-size="13">40.7 req/s  (p50: 151ms)</text>
 
-  <text x="210" y="254" fill="#cbd5e1" font-size="13" font-weight="500" text-anchor="end">imaginary (Go + libvips)</text>
-  <rect x="224" y="239" width="17" height="22" rx="4" fill="url(#slateGrad)"/>
-  <text x="251" y="255" fill="#cbd5e1" font-size="13">2.7 req/s</text>
+  <text x="216" y="248" fill="#cbd5e1" font-size="13" text-anchor="end">truss (100% Pure Rust)</text>
+  <rect x="230" y="233" width="164" height="22" rx="5" fill="url(#peerSlate)"/>
+  <text x="404" y="249" fill="#cbd5e1" font-size="13">35.8 req/s  (p50: 227ms)</text>
 
-  <!-- ==================== SECTION 2: Warm Cache Storm & Pure-Rust Engine ==================== -->
-  <!-- Left Box: Warm RAM Cache p99 Latency & RPS -->
-  <rect x="28" y="288" width="424" height="174" rx="12" fill="#0f172a" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="46" y="316" fill="#e2e8f0" font-size="15" font-weight="600">2. Warm RAM Cache Tail Latency (c=128)</text>
-  <text x="46" y="334" fill="#94a3b8" font-size="12">p99 latency under 128 concurrent connections (Lower ↓)</text>
+  <text x="216" y="278" fill="#cbd5e1" font-size="13" text-anchor="end">imageproxy (100% Pure Go)</text>
+  <rect x="230" y="263" width="95" height="20" rx="5" fill="url(#peerSlate)"/>
+  <text x="335" y="278" fill="#cbd5e1" font-size="13">20.7 req/s  (p50: 382ms)</text>
 
-  <text x="132" y="376" fill="#34d399" font-size="13" font-weight="700" text-anchor="end">vixel</text>
-  <rect x="144" y="361" width="12" height="24" rx="4" fill="url(#greenGrad)"/>
-  <text x="164" y="378" fill="#34d399" font-size="13" font-weight="700">2.58 ms p99  (1,143 req/s)</text>
+  <!-- ==================== PANEL 2: 12 MP Camera JPEG + Warm Cache ==================== -->
+  <!-- Left Box: 12 MP Camera JPEG -->
+  <rect x="28" y="306" width="466" height="208" rx="12" fill="#0f172a" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
+  <text x="46" y="334" fill="#e2e8f0" font-size="15" font-weight="600">2. Cold 12 MP Photo (4000x3000 → 300x200)</text>
+  <text x="46" y="352" fill="#94a3b8" font-size="12">Uncached heavy decode + downscale (c=8, 512 MB limit)</text>
 
-  <text x="132" y="422" fill="#cbd5e1" font-size="13" text-anchor="end">imageproxy</text>
-  <rect x="144" y="407" width="215" height="24" rx="4" fill="url(#slateGrad)"/>
-  <text x="367" y="424" fill="#cbd5e1" font-size="12">96.2 ms</text>
-  <text x="144" y="447" fill="#94a3b8" font-size="11">37x lower p99 latency &amp; 2.2x higher cached RPS via zero-copy Bytes</text>
+  <!-- Scale: 23.3 req/s = 190px -->
+  <text x="152" y="384" fill="#93c5fd" font-size="12" font-weight="600" text-anchor="end">imgproxy (C vips)</text>
+  <rect x="162" y="370" width="190" height="20" rx="4" fill="url(#cLibGrad)"/>
+  <text x="360" y="385" fill="#93c5fd" font-size="12" font-weight="600">23.3 req/s</text>
 
-  <!-- Right Box: Pure-Rust Engine Microbenchmark (12 MP JPEG -> 300x200) -->
-  <rect x="468" y="288" width="424" height="174" rx="12" fill="#0f172a" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="486" y="316" fill="#e2e8f0" font-size="15" font-weight="600">3. Pure-Rust Engine: IDCT + SIMD vs Standard</text>
-  <text x="486" y="334" fill="#94a3b8" font-size="12">12 MP JPEG → 300x200 single-core latency &amp; dhat heap</text>
+  <text x="152" y="413" fill="#34d399" font-size="12" font-weight="700" text-anchor="end">vixel (Pure Rust)</text>
+  <rect x="162" y="399" width="152" height="20" rx="4" fill="url(#vixelBlue)"/>
+  <text x="322" y="414" fill="#34d399" font-size="12" font-weight="700">18.6 req/s (3.3x truss)</text>
 
-  <text x="582" y="376" fill="#34d399" font-size="13" font-weight="700" text-anchor="end">vixel Engine</text>
-  <rect x="594" y="361" width="52" height="24" rx="4" fill="url(#greenGrad)"/>
-  <text x="654" y="378" fill="#34d399" font-size="13" font-weight="700">24.1 ms · 1.82 MiB heap</text>
+  <text x="152" y="442" fill="#cbd5e1" font-size="12" text-anchor="end">truss (Pure Rust)</text>
+  <rect x="162" y="428" width="46" height="20" rx="4" fill="url(#peerSlate)"/>
+  <text x="216" y="443" fill="#cbd5e1" font-size="12">5.7 req/s</text>
 
-  <text x="582" y="422" fill="#cbd5e1" font-size="12" text-anchor="end">Standard image</text>
-  <rect x="594" y="407" width="210" height="24" rx="4" fill="url(#slateGrad)"/>
-  <text x="812" y="424" fill="#cbd5e1" font-size="12">109.4 ms</text>
-  <text x="594" y="447" fill="#94a3b8" font-size="11">4.54x faster &amp; 25.7x less heap (vs 46.88 MiB naive RGBA8)</text>
+  <text x="152" y="471" fill="#fca5a5" font-size="12" text-anchor="end">imaginary (C vips)</text>
+  <rect x="162" y="457" width="120" height="19" rx="4" fill="url(#oomRed)"/>
+  <text x="290" y="471" fill="#fca5a5" font-size="11" font-weight="600">2.7 req/s (OOM @ 512MB)</text>
+
+  <text x="152" y="498" fill="#fca5a5" font-size="12" text-anchor="end">imageproxy (Go)</text>
+  <rect x="162" y="484" width="120" height="19" rx="4" fill="url(#oomRed)"/>
+  <text x="290" y="498" fill="#fca5a5" font-size="11" font-weight="600">0.1 req/s (OOM @ 512MB)</text>
+
+  <!-- Right Box: Warm In-Memory Cache -->
+  <rect x="510" y="306" width="382" height="208" rx="12" fill="#0f172a" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
+  <text x="528" y="334" fill="#e2e8f0" font-size="15" font-weight="600">3. Built-in RAM Cache (c=64)</text>
+  <text x="528" y="352" fill="#94a3b8" font-size="12">Servers with integrated in-memory caching</text>
+
+  <text x="615" y="396" fill="#34d399" font-size="13" font-weight="700" text-anchor="end">vixel</text>
+  <rect x="625" y="381" width="190" height="24" rx="5" fill="url(#vixelBlue)"/>
+  <text x="822" y="398" fill="#34d399" font-size="12" font-weight="700">25.5k rps</text>
+  <text x="625" y="419" fill="#94a3b8" font-size="11">p50: 2.40 ms · p99: 5.51 ms (zero-copy Bytes)</text>
+
+  <text x="615" y="458" fill="#cbd5e1" font-size="13" text-anchor="end">imageproxy</text>
+  <rect x="625" y="443" width="26" height="24" rx="4" fill="url(#peerSlate)"/>
+  <text x="659" y="460" fill="#cbd5e1" font-size="12">3.4k rps</text>
+  <text x="625" y="481" fill="#94a3b8" font-size="11">p50: 15.62 ms · p99: 60.24 ms</text>
+  <text x="528" y="504" fill="#64748b" font-size="10.5">*imgproxy &amp; imaginary omit built-in response caches by design</text>
 </svg>

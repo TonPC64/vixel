@@ -1,4 +1,4 @@
-.PHONY: build release test clippy fmt bench docker-build shootout
+.PHONY: build release test clippy fmt bench docker-build docker-build-alpine shootout
 
 build:
 	cargo build
@@ -19,7 +19,10 @@ bench:
 	cargo bench --bench engine_bench
 
 docker-build:
-	docker build -t ghcr.io/tonpc64/vixel:local .
+	docker build -f Dockerfile -t ghcr.io/tonpc64/vixel:bookworm .
+
+docker-build-alpine:
+	docker build -f Dockerfile.alpine -t ghcr.io/tonpc64/vixel:alpine .
 
 shootout:
 	./benchmarks/run_shootout.sh

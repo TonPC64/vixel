@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
-FROM rust:slim-bookworm AS builder
+ARG DEBIAN_VERSION=bookworm
+
+FROM rust:slim-${DEBIAN_VERSION} AS builder
 
 ARG TARGETARCH
 WORKDIR /app

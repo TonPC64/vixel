@@ -127,21 +127,24 @@ jobs:
           retention-days: 3
 
   # ---------------------------------------------------------------------------
-  # 2. Multi-Arch Distroless Docker Build & GHCR Release (amd64 + arm64)
+  # 2. Multi-Variant (Debian + Alpine) & Multi-Arch (amd64 + arm64) GHCR Build
   # ---------------------------------------------------------------------------
   build-docker:
-    name: Build Docker (${{ matrix.platform }})
+    name: Build Docker (${{ matrix.variant }} / ${{ matrix.arch.platform }})
     strategy:
       fail-fast: false
       matrix:
-        include:
+        variant:
+          - debian
+          - alpine
+        arch:
           - runner: ubuntu-latest
             platform: linux/amd64
             slug: amd64
           - runner: ubuntu-24.04-arm
             platform: linux/arm64
             slug: arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -156,16 +159,25 @@ jobs:
         id: meta
         with:
           images: ${{ env.IMAGE_NAME }}
-      - name: Build and push by digest (${{ matrix.platform }})
+      - name: Set Dockerfile path
+        id: df
+        run: |
+          if [ "${{ matrix.variant }}" = "alpine" ]; then
+            echo "file=Dockerfile.alpine" >> "$GITHUB_OUTPUT"
+          else
+            echo "file=Dockerfile" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and push by digest (${{ matrix.variant }} ${{ matrix.arch.platform }})
         id: build
         uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: ${{ matrix.platform }}
+          file: ${{ steps.df.outputs.file }}
+          platforms: ${{ matrix.arch.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.slug }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.slug }}
+          cache-from: type=gha,scope=${{ matrix.variant }}-${{ matrix.arch.slug }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}-${{ matrix.arch.slug }}
       - name: Export digest
         run: |
           mkdir -p /tmp/digests
@@ -173,15 +185,19 @@ jobs:
           touch "/tmp/digests/${digest#sha256:}"
       - uses: actions/upload-artifact@v7
         with:
-          name: release-digests-${{ matrix.slug }}
+          name: release-digests-${{ matrix.variant }}-${{ matrix.arch.slug }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
 
   publish-docker:
-    name: Publish Multi-Arch GHCR Manifest
+    name: Publish GHCR Manifest (${{ matrix.variant }})
     needs: build-docker
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [debian, alpine]
     steps:
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -191,23 +207,43 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-digests-*
+          pattern: release-digests-${{ matrix.variant }}-*
           path: /tmp/digests
           merge-multiple: true
-      - name: Publish versioned and latest multi-arch tags
+      - name: Publish multi-version SemVer & variant tags
         working-directory: /tmp/digests
         run: |
           RAW_TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VER="${RAW_TAG#v}"
           MAJOR_MINOR="${VER%.*}"
-          docker buildx imagetools create \
-            -t "${{ env.IMAGE_NAME }}:${VER}" \
-            -t "${{ env.IMAGE_NAME }}:v${VER}" \
-            -t "${{ env.IMAGE_NAME }}:${MAJOR_MINOR}" \
-            -t "${{ env.IMAGE_NAME }}:latest" \
-            $(printf '${{ env.IMAGE_NAME }}@sha256:%s ' *)
-      - name: Verify published manifest
-        run: docker buildx imagetools inspect ${{ env.IMAGE_NAME }}:latest
+          MAJOR="${VER%%.*}"
+
+          if [ "${{ matrix.variant }}" = "alpine" ]; then
+            docker buildx imagetools create \
+              -t "${{ env.IMAGE_NAME }}:alpine" \
+              -t "${{ env.IMAGE_NAME }}:alpine3.21" \
+              -t "${{ env.IMAGE_NAME }}:${VER}-alpine" \
+              -t "${{ env.IMAGE_NAME }}:v${VER}-alpine" \
+              -t "${{ env.IMAGE_NAME }}:${VER}-alpine3.21" \
+              -t "${{ env.IMAGE_NAME }}:${MAJOR_MINOR}-alpine" \
+              -t "${{ env.IMAGE_NAME }}:${MAJOR}-alpine" \
+              $(printf '${{ env.IMAGE_NAME }}@sha256:%s ' *)
+            docker buildx imagetools inspect "${{ env.IMAGE_NAME }}:${VER}-alpine"
+          else
+            docker buildx imagetools create \
+              -t "${{ env.IMAGE_NAME }}:latest" \
+              -t "${{ env.IMAGE_NAME }}:debian" \
+              -t "${{ env.IMAGE_NAME }}:bookworm" \
+              -t "${{ env.IMAGE_NAME }}:${VER}" \
+              -t "${{ env.IMAGE_NAME }}:v${VER}" \
+              -t "${{ env.IMAGE_NAME }}:${MAJOR_MINOR}" \
+              -t "${{ env.IMAGE_NAME }}:${MAJOR}" \
+              -t "${{ env.IMAGE_NAME }}:${VER}-debian" \
+              -t "${{ env.IMAGE_NAME }}:${VER}-bookworm" \
+              -t "${{ env.IMAGE_NAME }}:${MAJOR_MINOR}-debian" \
+              $(printf '${{ env.IMAGE_NAME }}@sha256:%s ' *)
+            docker buildx imagetools inspect "${{ env.IMAGE_NAME }}:latest"
+          fi
 
   # ---------------------------------------------------------------------------
   # 3. Publish GitHub Release with Prebuilt Binaries + SHA256SUMS.txt
@@ -239,10 +275,16 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VER="${TAG#v}"
           NOTES_HEADER=$(cat <<EOF
-          ### Container Image (Multi-Arch \`linux/amd64\` + \`linux/arm64\`)
+          ### Container Images (\`linux/amd64\` + \`linux/arm64\`)
           \`\`\`bash
+          # Debian / Distroless (default)
           docker pull ${{ env.IMAGE_NAME }}:${VER}
+          docker pull ${{ env.IMAGE_NAME }}:${VER}-bookworm
           docker pull ${{ env.IMAGE_NAME }}:latest
+
+          # Alpine 3.21 (static musl + /bin/sh)
+          docker pull ${{ env.IMAGE_NAME }}:${VER}-alpine
+          docker pull ${{ env.IMAGE_NAME }}:alpine
           \`\`\`
           EOF
           )
