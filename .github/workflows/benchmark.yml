@@ -1,0 +1,45 @@
+name: Benchmark Shootout
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  shootout:
+    name: Linux x86_64 Container Benchmark (4 vCPU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install vixel release CLI (load driver)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x ./install.sh
+          VIXEL_INSTALL_DIR=/usr/local/bin ./install.sh
+          vixel doctor
+
+      - name: Pull ghcr.io/tonpc64/vixel:latest
+        run: docker pull ghcr.io/tonpc64/vixel:latest
+
+      - name: Run container shootout against real picsum.photos images
+        run: |
+          chmod +x ./benchmarks/run_shootout.sh
+          VIXEL_BENCH_IMAGE=ghcr.io/tonpc64/vixel:latest BENCH_CPUS=4 ./benchmarks/run_shootout.sh
+          cat ./benchmarks/RESULTS.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-results
+          path: benchmarks/RESULTS.md
+          retention-days: 30
