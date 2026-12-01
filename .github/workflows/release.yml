@@ -281,7 +281,6 @@ jobs:
           (
             cd /tmp/digests/debian
             docker buildx imagetools create \
-              -t "${{ env.IMAGE_NAME }}:latest" \
               -t "${{ env.IMAGE_NAME }}:debian" \
               -t "${{ env.IMAGE_NAME }}:bookworm" \
               -t "${{ env.IMAGE_NAME }}:${VER}" \
@@ -300,7 +299,7 @@ jobs:
               cd "/tmp/digests/alpine${ver}"
               extra_tags=""
               if [ "$ver" = "${{ env.LATEST_ALPINE }}" ]; then
-                extra_tags="-t ${{ env.IMAGE_NAME }}:alpine -t ${{ env.IMAGE_NAME }}:${VER}-alpine -t ${{ env.IMAGE_NAME }}:v${VER}-alpine -t ${{ env.IMAGE_NAME }}:${MAJOR_MINOR}-alpine -t ${{ env.IMAGE_NAME }}:${MAJOR}-alpine"
+                extra_tags="-t ${{ env.IMAGE_NAME }}:latest -t ${{ env.IMAGE_NAME }}:alpine -t ${{ env.IMAGE_NAME }}:${VER}-alpine -t ${{ env.IMAGE_NAME }}:v${VER}-alpine -t ${{ env.IMAGE_NAME }}:${MAJOR_MINOR}-alpine -t ${{ env.IMAGE_NAME }}:${MAJOR}-alpine"
               fi
               docker buildx imagetools create \
                 $extra_tags \
@@ -345,12 +344,12 @@ jobs:
           NOTES_HEADER=$(cat <<EOF
           ### Container Images (\`linux/amd64\` + \`linux/arm64\`)
           \`\`\`bash
-          # Debian / Distroless (default)
+          # Debian / Distroless
           docker pull ${{ env.IMAGE_NAME }}:${VER}
           docker pull ${{ env.IMAGE_NAME }}:${VER}-bookworm
-          docker pull ${{ env.IMAGE_NAME }}:latest
 
-          # Alpine (3.24 latest, 3.23, 3.22, 3.21)
+          # Alpine (3.24 default, 3.23, 3.22, 3.21)
+          docker pull ${{ env.IMAGE_NAME }}:latest
           docker pull ${{ env.IMAGE_NAME }}:${VER}-alpine
           docker pull ${{ env.IMAGE_NAME }}:${VER}-alpine3.24
           docker pull ${{ env.IMAGE_NAME }}:${VER}-alpine3.23

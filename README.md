@@ -169,15 +169,15 @@ Every release publishes multi-arch (`linux/amd64` + `linux/arm64`) manifests in 
 
 | Variant | Tags (`X.Y.Z` = e.g. `0.1.4`) | Base Image | Use Case |
 | :--- | :--- | :--- | :--- |
-| **Debian (Default)** | `:latest`, `:debian`, `:bookworm`, `:X.Y.Z`, `:X.Y`, `:X`, `:X.Y.Z-bookworm` | `gcr.io/distroless/cc-debian12:nonroot` (~15.9 MB) | Hardened production runtime (no shell/package manager) |
-| **Alpine (3.21–3.24)** | `:alpine`, `:alpine3.24`, `:alpine3.23`, `:alpine3.22`, `:alpine3.21`, `:X.Y.Z-alpine`, `:X.Y.Z-alpine3.24`..`3.21` | `alpine:3.24` (default) / `3.23` / `3.22` / `3.21` (~15 MB, static `musl`) | Environments preferring Alpine or interactive `/bin/sh` debugging |
+| **Debian (Distroless)** | `:debian`, `:bookworm`, `:X.Y.Z`, `:X.Y`, `:X`, `:X.Y.Z-bookworm` | `gcr.io/distroless/cc-debian12:nonroot` (~15.9 MB) | Hardened production runtime (no shell/package manager) |
+| **Alpine (Default)** | `:latest`, `:alpine`, `:alpine3.24`, `:alpine3.23`, `:alpine3.22`, `:alpine3.21`, `:X.Y.Z-alpine`, `:X.Y.Z-alpine3.24`..`3.21` | `alpine:3.24` (default) / `3.23` / `3.22` / `3.21` (~15 MB, static `musl`) | Environments preferring Alpine or interactive `/bin/sh` debugging |
 
 ```bash
-# Default Debian Distroless (pinned version or latest)
+# Debian Distroless
 docker pull ghcr.io/tonpc64/vixel:0.1.4
-docker pull ghcr.io/tonpc64/vixel:latest
 
-# Alpine variants (3.24 latest, 3.23, 3.22, 3.21)
+# Alpine variants (3.24 default, 3.23, 3.22, 3.21)
+docker pull ghcr.io/tonpc64/vixel:latest
 docker pull ghcr.io/tonpc64/vixel:alpine
 docker pull ghcr.io/tonpc64/vixel:0.1.4-alpine3.24
 docker pull ghcr.io/tonpc64/vixel:0.1.4-alpine3.23
