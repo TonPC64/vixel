@@ -43,20 +43,7 @@ TMP_CTX="$(mktemp -d)"
 trap 'rm -rf "$TMP_CTX"' EXIT
 
 cat > "$TMP_CTX/Dockerfile" <<'EOF'
-FROM alpine:3.21 AS fetcher
-RUN apk add --no-cache curl tar && \
-    curl -fsSL "https://github.com/TonPC64/vixel/releases/latest/download/vixel-linux-x86_64-musl.tar.gz" | tar -xz && \
-    chmod +x vixel-linux-x86_64-musl/vixel
-
-FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata && \
-    addgroup -g 65532 -S nonroot && \
-    adduser -u 65532 -S -G nonroot -H -D nonroot
-COPY --from=fetcher /vixel-linux-x86_64-musl/vixel /usr/local/bin/vixel
-ENV VIXEL_HOST=0.0.0.0 VIXEL_LOG_FORMAT=json MIMALLOC_PURGE_DELAY=0
-USER nonroot:nonroot
-ENTRYPOINT ["/usr/local/bin/vixel"]
-CMD ["serve"]
+FROM ghcr.io/tonpc64/vixel:latest
 EOF
 
 echo "==> [3/4] Building lightweight image in Cloud Build (~15s using prebuilt release binary) -> $IMAGE_URI..."

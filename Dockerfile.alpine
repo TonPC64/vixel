@@ -1,6 +1,7 @@
-ARG ALPINE_VERSION=3.21
+ARG ALPINE_VERSION=3.24
+ARG RUST_ALPINE_VERSION=3.24
 
-FROM rust:1-alpine${ALPINE_VERSION} AS builder
+FROM rust:1-alpine${RUST_ALPINE_VERSION} AS builder
 
 WORKDIR /app
 
@@ -18,6 +19,7 @@ RUN cargo build --release --locked --bin vixel && \
     rm -rf target /usr/local/cargo/registry /usr/local/cargo/git
 
 # Lightweight Alpine runtime (~15 MB, includes /bin/sh + CA certs + non-root user)
+# Supports ALPINE_VERSION = 3.21, 3.22, 3.23, 3.24 (latest)
 FROM alpine:${ALPINE_VERSION}
 
 RUN apk add --no-cache ca-certificates tzdata && \

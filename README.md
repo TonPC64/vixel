@@ -164,27 +164,26 @@ cargo build --release
 
 Every release publishes multi-arch (`linux/amd64` + `linux/arm64`) manifests in two base flavours across full SemVer tags:
 
-| Variant | Tags (`X.Y.Z` = e.g. `0.1.0`) | Base Image | Use Case |
+| Variant | Tags (`X.Y.Z` = e.g. `0.1.3`) | Base Image | Use Case |
 | :--- | :--- | :--- | :--- |
 | **Debian (Default)** | `:latest`, `:debian`, `:bookworm`, `:X.Y.Z`, `:X.Y`, `:X`, `:X.Y.Z-bookworm` | `gcr.io/distroless/cc-debian12:nonroot` (~15.9 MB) | Hardened production runtime (no shell/package manager) |
-| **Alpine** | `:alpine`, `:alpine3.21`, `:X.Y.Z-alpine`, `:X.Y-alpine`, `:X-alpine`, `:X.Y.Z-alpine3.21` | `alpine:3.21` non-root (~15 MB, static `musl`) | Environments preferring Alpine or interactive `/bin/sh` debugging |
+| **Alpine (3.21–3.24)** | `:alpine`, `:alpine3.24`, `:alpine3.23`, `:alpine3.22`, `:alpine3.21`, `:X.Y.Z-alpine`, `:X.Y.Z-alpine3.24`..`3.21` | `alpine:3.24` (default) / `3.23` / `3.22` / `3.21` (~15 MB, static `musl`) | Environments preferring Alpine or interactive `/bin/sh` debugging |
 
 ```bash
 # Default Debian Distroless (pinned version or latest)
-docker pull ghcr.io/tonpc64/vixel:0.1.0
+docker pull ghcr.io/tonpc64/vixel:0.1.3
 docker pull ghcr.io/tonpc64/vixel:latest
 
-# Alpine variant (static musl + /bin/sh)
-docker pull ghcr.io/tonpc64/vixel:0.1.0-alpine
+# Alpine variants (3.24 latest, 3.23, 3.22, 3.21)
 docker pull ghcr.io/tonpc64/vixel:alpine
+docker pull ghcr.io/tonpc64/vixel:0.1.3-alpine3.24
+docker pull ghcr.io/tonpc64/vixel:0.1.3-alpine3.23
+docker pull ghcr.io/tonpc64/vixel:0.1.3-alpine3.22
+docker pull ghcr.io/tonpc64/vixel:0.1.3-alpine3.21
 
-# Force target platform explicitly if needed
-docker pull --platform linux/amd64 ghcr.io/tonpc64/vixel:0.1.0-alpine
-docker pull --platform linux/arm64 ghcr.io/tonpc64/vixel:0.1.0-alpine
-
-# Build Debian or Alpine images locally
+# Build Debian or any Alpine version locally
 docker build -f Dockerfile -t vixel:bookworm .
-docker build -f Dockerfile.alpine -t vixel:alpine .
+docker build -f Dockerfile.alpine --build-arg ALPINE_VERSION=3.24 -t vixel:alpine .
 
 # Run Docker Compose stack (add --profile full for Redis L2 cache + MinIO S3 storage)
 docker compose up -d
