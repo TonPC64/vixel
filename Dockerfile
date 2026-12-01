@@ -11,6 +11,7 @@ RUN if [ "$(uname -m)" = "x86_64" ]; then \
 
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+COPY benches ./benches
 
 # Build release binary and strip build artifacts in the same layer so Cloud Shell / Cloud Build 5GB disks never fill up
 RUN cargo build --release --locked --bin vixel && \

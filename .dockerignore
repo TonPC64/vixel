@@ -3,7 +3,6 @@ target/
 .github/
 .do/
 docs/
-benches/
 benchmarks/
 scripts/
 cache-data/
