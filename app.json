@@ -1,0 +1,29 @@
+{
+  "name": "vixel",
+  "description": "Fast, low-memory Pure-Rust HTTP image processing server and signed CDN proxy",
+  "repository": "https://github.com/TonPC64/vixel",
+  "options": {
+    "allow-unauthenticated": true,
+    "memory": "512Mi",
+    "cpu": "1",
+    "port": 8080
+  },
+  "env": {
+    "VIXEL_LOG_FORMAT": {
+      "description": "Log output format (json or pretty)",
+      "value": "json"
+    },
+    "VIXEL_AUTO_WEBP": {
+      "description": "Automatically serve WebP when client sends Accept: image/webp",
+      "value": "true"
+    },
+    "VIXEL_ALLOW_UNSIGNED": {
+      "description": "Allow /px/unsafe/... URLs (set to false when VIXEL_HMAC_KEYS is configured)",
+      "value": "true"
+    },
+    "VIXEL_HMAC_KEYS": {
+      "description": "Optional comma-separated HMAC-SHA256 signing secrets for /px/{sig}/... URLs",
+      "required": false
+    }
+  }
+}

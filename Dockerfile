@@ -1,41 +1,26 @@
-# syntax=docker/dockerfile:1
 ARG DEBIAN_VERSION=bookworm
 
 FROM rust:slim-${DEBIAN_VERSION} AS builder
 
-ARG TARGETARCH
 WORKDIR /app
 
-# Install nasm for rav1e x86_64 AVX2/AVX-512 assembly routines (zero impact on final distroless image)
-RUN if [ "$TARGETARCH" = "amd64" ]; then \
+# Install nasm on x86_64 for rav1e runtime-dispatched assembly (`uname -m` works in both BuildKit and Cloud Build/Cloud Shell)
+RUN if [ "$(uname -m)" = "x86_64" ]; then \
         apt-get update && apt-get install -y --no-install-recommends nasm && rm -rf /var/lib/apt/lists/*; \
     fi
 
-# Cache crate dependencies separately from application source
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir -p src benches && \
-    echo "fn main() {}" > src/main.rs && \
-    echo "" > src/lib.rs && \
-    echo "fn main() {}" > benches/engine_bench.rs && \
-    if [ "$TARGETARCH" = "amd64" ]; then \
-        export RUSTFLAGS="-C target-cpu=x86-64-v3"; \
-    fi && \
-    cargo build --release --bin vixel && \
-    rm -rf src benches
-
-# Build actual vixel binary with SIMD target optimizations
 COPY src ./src
-COPY benches ./benches
-RUN touch src/main.rs src/lib.rs && \
-    if [ "$TARGETARCH" = "amd64" ]; then \
-        export RUSTFLAGS="-C target-cpu=x86-64-v3"; \
-    fi && \
-    cargo build --release --bin vixel
 
-# Ultra-minimal non-root Distroless runtime (~20 MB total image, zero shell/C-codec CVEs)
+# Build release binary and strip build artifacts in the same layer so Cloud Shell / Cloud Build 5GB disks never fill up
+RUN cargo build --release --locked --bin vixel && \
+    cp target/release/vixel /usr/local/bin/vixel && \
+    rm -rf target /usr/local/cargo/registry /usr/local/cargo/git
+
+# Non-root Distroless runtime (~15.9 MB total image)
 FROM gcr.io/distroless/cc-debian12:nonroot
 
-COPY --from=builder /app/target/release/vixel /usr/local/bin/vixel
+COPY --from=builder /usr/local/bin/vixel /usr/local/bin/vixel
 
 ENV VIXEL_HOST=0.0.0.0 \
     VIXEL_PORT=8080 \

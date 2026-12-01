@@ -85,15 +85,20 @@ echo "http://localhost:8080${SIGNED_PATH}"
 | **Railway** | [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template?template=https://github.com/TonPC64/vixel) | Configured via [`railway.json`](railway.json) with `/health` probe |
 | **DigitalOcean** | [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/TonPC64/vixel/tree/main) | Configured via [`.do/deploy.template.yaml`](.do/deploy.template.yaml) |
 
-Or deploy in one CLI command to **Google Cloud Run** or **Fly.io**:
+Or deploy in one CLI command to **Google Cloud Run** (`my-gcp-project` or any GCP project) or **Fly.io**:
 
 ```bash
-# Google Cloud Run (deploys prebuilt 14.9 MB image in ~10 seconds)
+# Google Cloud Run — Fast (~20s) deploy via Artifact Registry (note: Cloud Run rejects ghcr.io/* directly)
+./scripts/deploy-gcp.sh my-gcp-project asia-southeast1
+
+# Or build & deploy directly from source on Cloud Run Gen2:
 gcloud run deploy vixel \
-  --image ghcr.io/tonpc64/vixel:latest \
-  --allow-unauthenticated \
-  --port 8080 \
-  --memory 512Mi
+  --source . \
+  --project my-gcp-project \
+  --region asia-southeast1 \
+  --execution-environment gen2 \
+  --memory 512Mi \
+  --allow-unauthenticated
 
 # Fly.io (uses included fly.toml with scale-to-zero auto_stop_machines)
 fly launch --copy-config --yes

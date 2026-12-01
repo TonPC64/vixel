@@ -3,8 +3,11 @@ target/
 .github/
 .do/
 docs/
+benches/
 benchmarks/
+scripts/
 cache-data/
+app.json
 render.yaml
 railway.json
 fly.toml
