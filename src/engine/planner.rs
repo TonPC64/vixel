@@ -1,0 +1,132 @@
+use crate::engine::decode::ImageMetadata;
+use crate::engine::ops::{Operation, ResolvedFormat, TransformRequest};
+
+/// Execution plan produced before allocating pixel buffers.
+/// Computes JPEG IDCT shrink-on-decode hints and exact peak memory permit size.
+#[derive(Debug, Clone)]
+pub struct ExecutionPlan {
+    pub idct_scale_hint: Option<(u16, u16)>,
+    pub estimated_peak_bytes: u64,
+    pub apply_exif_before_ops: bool,
+    pub target_format: ResolvedFormat,
+    pub quality: u8,
+}
+
+pub fn build_plan(
+    meta: &ImageMetadata,
+    req: &TransformRequest,
+    negotiated_format: ResolvedFormat,
+    default_quality: u8,
+) -> ExecutionPlan {
+    let apply_exif = req.auto_orient && meta.orientation > 1;
+    let (oriented_w, oriented_h) = meta.oriented_dimensions(apply_exif);
+
+    // Inspect the first geometric op: if the pipeline starts directly with a Resize (no prior Extract),
+    // and the source is JPEG, we can safely shrink-on-decode via IDCT (1/2, 1/4, 1/8) with 2x Nyquist margin!
+    let mut idct_scale_hint = None;
+    let mut post_first_op_pixels = (oriented_w as u64) * (oriented_h as u64);
+
+    if let Some(Operation::Resize {
+        width,
+        height,
+        scale,
+        enlarge,
+        ..
+    }) = req
+        .ops
+        .iter()
+        .find(|op| !matches!(op, Operation::AutoRotate))
+    {
+        let (dst_w, dst_h) =
+            estimate_resize_dims(oriented_w, oriented_h, *width, *height, *scale, *enlarge);
+        post_first_op_pixels = (dst_w as u64) * (dst_h as u64);
+
+        if meta.format == ResolvedFormat::Jpeg {
+            // Map target dimensions back to un-oriented JPEG grid if EXIF swaps axes
+            let (raw_target_w, raw_target_h) = if apply_exif && matches!(meta.orientation, 5..=8) {
+                (dst_h, dst_w)
+            } else {
+                (dst_w, dst_h)
+            };
+
+            // Request 2x target dimensions from IDCT scaler so Lanczos3 has rich high-frequency detail
+            let nyquist_w = raw_target_w.saturating_mul(2);
+            let nyquist_h = raw_target_h.saturating_mul(2);
+
+            if nyquist_w <= meta.width / 2 && nyquist_h <= meta.height / 2 {
+                let req_w = nyquist_w.clamp(1, u16::MAX as u32) as u16;
+                let req_h = nyquist_h.clamp(1, u16::MAX as u32) as u16;
+                idct_scale_hint = Some((req_w, req_h));
+            }
+        }
+    }
+
+    // Estimate decoded source buffer size after IDCT scaling
+    let decoded_pixels = if let Some((rw, rh)) = idct_scale_hint {
+        // jpeg-decoder chooses 1/8, 1/4, or 1/2 >= (rw, rh); worst case is 2x requested hint
+        let approx_w = (rw as u64 * 2).min(meta.width as u64);
+        let approx_h = (rh as u64 * 2).min(meta.height as u64);
+        approx_w * approx_h
+    } else {
+        (meta.width as u64) * (meta.height as u64)
+    };
+
+    let bpp = (meta.channels.max(1) as u64).min(4);
+    let src_buf_bytes = decoded_pixels * bpp;
+    let dst_buf_bytes = post_first_op_pixels * bpp.max(3);
+    // Floor at 512 KiB, sum of source + destination working buffers
+    let estimated_peak_bytes = (src_buf_bytes + dst_buf_bytes).max(512 * 1024);
+
+    let quality = req.quality.unwrap_or(default_quality).clamp(1, 100);
+
+    ExecutionPlan {
+        idct_scale_hint,
+        estimated_peak_bytes,
+        apply_exif_before_ops: apply_exif,
+        target_format: negotiated_format,
+        quality,
+    }
+}
+
+pub fn estimate_resize_dims(
+    src_w: u32,
+    src_h: u32,
+    width: Option<u32>,
+    height: Option<u32>,
+    scale: Option<f32>,
+    enlarge: bool,
+) -> (u32, u32) {
+    if let Some(s) = scale {
+        let s = if !enlarge { s.min(1.0) } else { s }.max(0.001);
+        let w = ((src_w as f32 * s).round() as u32).max(1);
+        let h = ((src_h as f32 * s).round() as u32).max(1);
+        return (w, h);
+    }
+
+    let (mut tw, mut th) = match (width.filter(|&w| w > 0), height.filter(|&h| h > 0)) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => {
+            let ratio = w as f64 / src_w.max(1) as f64;
+            let h = ((src_h as f64 * ratio).round() as u32).max(1);
+            (w, h)
+        }
+        (None, Some(h)) => {
+            let ratio = h as f64 / src_h.max(1) as f64;
+            let w = ((src_w as f64 * ratio).round() as u32).max(1);
+            (w, h)
+        }
+        (None, None) => (src_w, src_h),
+    };
+
+    if !enlarge {
+        if tw > src_w && height.is_none() {
+            tw = src_w;
+            th = src_h;
+        } else {
+            tw = tw.min(src_w);
+            th = th.min(src_h);
+        }
+    }
+
+    (tw.max(1), th.max(1))
+}

@@ -1,0 +1,118 @@
+use crate::config::AppConfig;
+use crate::error::AppError;
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD},
+};
+use hmac::{Hmac, Mac};
+use http::HeaderMap;
+use sha2::Sha256;
+use subtle::ConstantTimeEq;
+
+type HmacSha256 = Hmac<Sha256>;
+
+#[derive(Clone)]
+pub struct SecurityGuard {
+    hmac_keys: Vec<Vec<u8>>,
+    allow_unsigned: bool,
+    api_keys: Vec<Vec<u8>>,
+}
+
+impl SecurityGuard {
+    pub fn new(cfg: &AppConfig) -> Self {
+        Self {
+            hmac_keys: cfg
+                .hmac_keys
+                .iter()
+                .map(|k| k.as_bytes().to_vec())
+                .collect(),
+            allow_unsigned: cfg.allow_unsigned,
+            api_keys: cfg.api_keys.iter().map(|k| k.as_bytes().to_vec()).collect(),
+        }
+    }
+
+    /// Computes URL-safe unpadded Base64 HMAC-SHA256 signature (`imageproxy` compatible).
+    pub fn sign_path(secret: &str, payload: &str) -> String {
+        let mut mac =
+            HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key size");
+        mac.update(payload.as_bytes());
+        let tag = mac.finalize().into_bytes();
+        URL_SAFE_NO_PAD.encode(tag)
+    }
+
+    /// Verifies `/px/{sig}/{options}/{target}` in constant time across primary + rollover HMAC keys.
+    pub fn verify_proxy_signature(&self, sig: &str, signed_payload: &str) -> Result<(), AppError> {
+        if sig.eq_ignore_ascii_case("unsafe") || sig == "-" {
+            if self.allow_unsigned {
+                return Ok(());
+            }
+            return Err(AppError::Unauthorized(
+                "unsigned proxy URLs are disabled".into(),
+            ));
+        }
+
+        if self.hmac_keys.is_empty() {
+            if self.allow_unsigned {
+                return Ok(());
+            }
+            return Err(AppError::Unauthorized("no HMAC keys configured".into()));
+        }
+
+        let provided_bytes = decode_signature_bytes(sig)
+            .ok_or_else(|| AppError::Unauthorized("malformed signature encoding".into()))?;
+
+        for key in &self.hmac_keys {
+            let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key size");
+            mac.update(signed_payload.as_bytes());
+            let expected = mac.finalize().into_bytes();
+            if provided_bytes.len() == expected.len()
+                && bool::from(provided_bytes.as_slice().ct_eq(expected.as_slice()))
+            {
+                return Ok(());
+            }
+        }
+
+        Err(AppError::Unauthorized("invalid HMAC URL signature".into()))
+    }
+
+    /// Verifies `X-API-Key`, `API-Key`, or `Authorization: Bearer <key>` on REST endpoints if configured.
+    pub fn verify_api_key(&self, headers: &HeaderMap) -> Result<(), AppError> {
+        if self.api_keys.is_empty() {
+            return Ok(());
+        }
+
+        let candidate = headers
+            .get("x-api-key")
+            .or_else(|| headers.get("api-key"))
+            .and_then(|v| v.to_str().ok())
+            .or_else(|| {
+                headers
+                    .get(http::header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.strip_prefix("Bearer "))
+            })
+            .map(str::trim);
+
+        let Some(provided) = candidate else {
+            return Err(AppError::Unauthorized("missing API-Key header".into()));
+        };
+
+        let p_bytes = provided.as_bytes();
+        for valid in &self.api_keys {
+            if p_bytes.len() == valid.len() && bool::from(p_bytes.ct_eq(valid.as_slice())) {
+                return Ok(());
+            }
+        }
+
+        Err(AppError::Unauthorized("invalid API-Key".into()))
+    }
+}
+
+fn decode_signature_bytes(sig: &str) -> Option<Vec<u8>> {
+    URL_SAFE_NO_PAD
+        .decode(sig)
+        .or_else(|_| URL_SAFE.decode(sig))
+        .or_else(|_| STANDARD.decode(sig))
+        .or_else(|_| hex::decode(sig))
+        .ok()
+}

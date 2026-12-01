@@ -1,0 +1,8 @@
+/target
+**/*.rs.bk
+.DS_Store
+.env
+config.local.toml
+/cache-data/
+/benchmarks/fixtures/
+/benchmarks/results/*.json

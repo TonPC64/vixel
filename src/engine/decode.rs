@@ -1,0 +1,283 @@
+use crate::engine::buffer::{ChannelLayout, PixelBuffer};
+use crate::engine::ops::ResolvedFormat;
+use crate::error::AppError;
+use image::{DynamicImage, ImageFormat, ImageReader, Limits};
+use serde::Serialize;
+use std::io::Cursor;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImageMetadata {
+    pub width: u32,
+    pub height: u32,
+    pub format: ResolvedFormat,
+    pub channels: u8,
+    pub has_alpha: bool,
+    pub orientation: u8,
+    pub space: &'static str,
+}
+
+impl ImageMetadata {
+    /// Dimensions after applying EXIF orientation (swaps width/height for orientations 5..=8).
+    pub fn oriented_dimensions(&self, auto_orient: bool) -> (u32, u32) {
+        if auto_orient && matches!(self.orientation, 5..=8) {
+            (self.height, self.width)
+        } else {
+            (self.width, self.height)
+        }
+    }
+}
+
+/// Fast header-only inspection (~microseconds, near-zero heap allocation).
+/// Validates resolution limits BEFORE any pixel buffer is allocated.
+pub fn sniff_header(
+    bytes: &[u8],
+    max_dimension: u32,
+    max_pixels: u64,
+) -> Result<ImageMetadata, AppError> {
+    if bytes.len() < 8 {
+        return Err(AppError::UnsupportedFormat(
+            "input payload too small to contain an image header".to_string(),
+        ));
+    }
+
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| AppError::UnsupportedFormat(e.to_string()))?;
+
+    let img_fmt = reader
+        .format()
+        .ok_or_else(|| AppError::UnsupportedFormat("unrecognized magic bytes".to_string()))?;
+
+    let format = map_image_format(img_fmt)?;
+
+    let (width, height) = reader
+        .into_dimensions()
+        .map_err(|e| AppError::Processing(format!("failed to read image dimensions: {e}")))?;
+
+    if width == 0 || height == 0 {
+        return Err(AppError::BadRequest("zero-dimension image".to_string()));
+    }
+
+    if width > max_dimension || height > max_dimension {
+        return Err(AppError::ImageBomb(format!(
+            "dimensions {width}x{height} exceed max_src_dimension {max_dimension}"
+        )));
+    }
+
+    let total_px = (width as u64).saturating_mul(height as u64);
+    if total_px > max_pixels {
+        return Err(AppError::ImageBomb(format!(
+            "pixel count {total_px} exceeds max_src_pixels {max_pixels}"
+        )));
+    }
+
+    let (channels, has_alpha, space) = sniff_color_info(bytes, format);
+    let orientation = read_exif_orientation(bytes).unwrap_or(1);
+
+    Ok(ImageMetadata {
+        width,
+        height,
+        format,
+        channels,
+        has_alpha,
+        orientation,
+        space,
+    })
+}
+
+fn map_image_format(fmt: ImageFormat) -> Result<ResolvedFormat, AppError> {
+    match fmt {
+        ImageFormat::Jpeg => Ok(ResolvedFormat::Jpeg),
+        ImageFormat::Png => Ok(ResolvedFormat::Png),
+        ImageFormat::WebP => Ok(ResolvedFormat::Webp),
+        ImageFormat::Gif => Ok(ResolvedFormat::Gif),
+        ImageFormat::Tiff => Ok(ResolvedFormat::Tiff),
+        ImageFormat::Bmp | ImageFormat::Ico => Ok(ResolvedFormat::Png),
+        other => Err(AppError::UnsupportedFormat(format!("{other:?}"))),
+    }
+}
+
+fn sniff_color_info(bytes: &[u8], format: ResolvedFormat) -> (u8, bool, &'static str) {
+    match format {
+        ResolvedFormat::Jpeg => {
+            let mut dec = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+            if dec.read_info().is_ok() {
+                if let Some(info) = dec.info() {
+                    return match info.pixel_format {
+                        jpeg_decoder::PixelFormat::L8 | jpeg_decoder::PixelFormat::L16 => {
+                            (1, false, "b-w")
+                        }
+                        jpeg_decoder::PixelFormat::CMYK32 => (3, false, "cmyk"),
+                        _ => (3, false, "srgb"),
+                    };
+                }
+            }
+            (3, false, "srgb")
+        }
+        ResolvedFormat::Png => {
+            // PNG IHDR byte 25 is color_type: 0=Gray, 2=RGB, 3=Indexed, 4=GrayAlpha, 6=RGBA
+            if bytes.len() >= 29 && &bytes[12..16] == b"IHDR" {
+                return match bytes[25] {
+                    0 => (1, false, "b-w"),
+                    2 => (3, false, "srgb"),
+                    4 => (2, true, "b-w"),
+                    6 => (4, true, "srgb"),
+                    _ => (4, true, "srgb"),
+                };
+            }
+            (4, true, "srgb")
+        }
+        ResolvedFormat::Webp => (4, true, "srgb"),
+        ResolvedFormat::Gif => (4, true, "srgb"),
+        ResolvedFormat::Tiff => (4, true, "srgb"),
+        ResolvedFormat::Avif => (4, true, "srgb"),
+    }
+}
+
+fn read_exif_orientation(bytes: &[u8]) -> Option<u8> {
+    let exif_reader = exif::Reader::new();
+    let exif = exif_reader
+        .read_from_container(&mut Cursor::new(bytes))
+        .ok()?;
+    let field = exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?;
+    let val = field.value.get_uint(0)? as u8;
+    if (1..=8).contains(&val) {
+        Some(val)
+    } else {
+        Some(1)
+    }
+}
+
+/// Decodes source bytes using the optimal memory/SIMD path:
+/// 1. JPEG with `idct_scale_hint`: `jpeg-decoder` 1/2, 1/4, or 1/8 IDCT block scaling (up to 64x less RAM)
+/// 2. JPEG 1:1 / <2x downscale: `zune-jpeg` AVX2/NEON SIMD native L8/RGB8 decode
+/// 3. PNG/WebP/GIF/TIFF: `image::ImageReader` with strict memory `Limits` preserving native channel count
+pub fn decode_pixels(
+    bytes: &[u8],
+    meta: &ImageMetadata,
+    idct_scale_hint: Option<(u16, u16)>,
+    max_alloc_bytes: u64,
+) -> Result<PixelBuffer, AppError> {
+    if meta.format == ResolvedFormat::Jpeg {
+        if let Some((req_w, req_h)) = idct_scale_hint {
+            return decode_jpeg_scaled_idct(bytes, req_w, req_h);
+        }
+        return decode_jpeg_simd(bytes, meta.channels == 1);
+    }
+
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(max_alloc_bytes);
+
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| AppError::Processing(e.to_string()))?;
+    reader.limits(limits);
+
+    let dyn_img = reader
+        .decode()
+        .map_err(|e| AppError::Processing(format!("decode failed: {e}")))?;
+
+    Ok(dynamic_image_to_native_buffer(dyn_img))
+}
+
+fn decode_jpeg_scaled_idct(bytes: &[u8], req_w: u16, req_h: u16) -> Result<PixelBuffer, AppError> {
+    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+    decoder
+        .read_info()
+        .map_err(|e| AppError::Processing(format!("jpeg header error: {e}")))?;
+
+    let (scaled_w, scaled_h) = decoder
+        .scale(req_w.max(1), req_h.max(1))
+        .map_err(|e| AppError::Processing(format!("jpeg IDCT scale error: {e}")))?;
+
+    let pixels = decoder
+        .decode()
+        .map_err(|e| AppError::Processing(format!("jpeg IDCT decode error: {e}")))?;
+
+    let info = decoder
+        .info()
+        .ok_or_else(|| AppError::Processing("missing jpeg info".to_string()))?;
+
+    let w = scaled_w as u32;
+    let h = scaled_h as u32;
+
+    match info.pixel_format {
+        jpeg_decoder::PixelFormat::L8 => Ok(PixelBuffer::new(w, h, ChannelLayout::L8, pixels)),
+        jpeg_decoder::PixelFormat::L16 => {
+            let mut l8 = Vec::with_capacity((w as usize) * (h as usize));
+            for pair in pixels.chunks_exact(2) {
+                let val = u16::from_ne_bytes([pair[0], pair[1]]);
+                l8.push((val >> 8) as u8);
+            }
+            Ok(PixelBuffer::new(w, h, ChannelLayout::L8, l8))
+        }
+        jpeg_decoder::PixelFormat::RGB24 => Ok(PixelBuffer::new(w, h, ChannelLayout::Rgb8, pixels)),
+        jpeg_decoder::PixelFormat::CMYK32 => {
+            let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+            for cmyk in pixels.chunks_exact(4) {
+                let c = 255u16 - cmyk[0] as u16;
+                let m = 255u16 - cmyk[1] as u16;
+                let y = 255u16 - cmyk[2] as u16;
+                let k = 255u16 - cmyk[3] as u16;
+                rgb.push(((c * k + 127) / 255) as u8);
+                rgb.push(((m * k + 127) / 255) as u8);
+                rgb.push(((y * k + 127) / 255) as u8);
+            }
+            Ok(PixelBuffer::new(w, h, ChannelLayout::Rgb8, rgb))
+        }
+    }
+}
+
+fn decode_jpeg_simd(bytes: &[u8], is_luma: bool) -> Result<PixelBuffer, AppError> {
+    use zune_core::colorspace::ColorSpace;
+    use zune_core::options::DecoderOptions;
+
+    let out_cs = if is_luma {
+        ColorSpace::Luma
+    } else {
+        ColorSpace::RGB
+    };
+    let opts = DecoderOptions::default().jpeg_set_out_colorspace(out_cs);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(bytes, opts);
+    decoder
+        .decode_headers()
+        .map_err(|e| AppError::Processing(format!("zune-jpeg header error: {e:?}")))?;
+
+    let pixels = decoder
+        .decode()
+        .map_err(|e| AppError::Processing(format!("zune-jpeg decode error: {e:?}")))?;
+
+    let (w, h) = decoder
+        .dimensions()
+        .ok_or_else(|| AppError::Processing("missing zune-jpeg dimensions".to_string()))?;
+
+    let layout = if out_cs == ColorSpace::Luma {
+        ChannelLayout::L8
+    } else {
+        ChannelLayout::Rgb8
+    };
+
+    Ok(PixelBuffer::new(w as u32, h as u32, layout, pixels))
+}
+
+fn dynamic_image_to_native_buffer(img: DynamicImage) -> PixelBuffer {
+    let w = img.width();
+    let h = img.height();
+    match img {
+        DynamicImage::ImageLuma8(buf) => PixelBuffer::new(w, h, ChannelLayout::L8, buf.into_raw()),
+        DynamicImage::ImageLumaA8(buf) => {
+            PixelBuffer::new(w, h, ChannelLayout::La8, buf.into_raw())
+        }
+        DynamicImage::ImageRgb8(buf) => PixelBuffer::new(w, h, ChannelLayout::Rgb8, buf.into_raw()),
+        DynamicImage::ImageRgba8(buf) => {
+            PixelBuffer::new(w, h, ChannelLayout::Rgba8, buf.into_raw())
+        }
+        other => {
+            if other.color().has_alpha() {
+                PixelBuffer::new(w, h, ChannelLayout::Rgba8, other.into_rgba8().into_raw())
+            } else {
+                PixelBuffer::new(w, h, ChannelLayout::Rgb8, other.into_rgb8().into_raw())
+            }
+        }
+    }
+}

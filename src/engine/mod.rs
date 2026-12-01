@@ -1,0 +1,257 @@
+pub mod buffer;
+pub mod decode;
+pub mod encode;
+pub mod filter;
+pub mod ops;
+pub mod planner;
+pub mod resize;
+pub mod smartcrop;
+pub mod watermark;
+
+use crate::config::AppConfig;
+use crate::engine::decode::{ImageMetadata, decode_pixels, sniff_header};
+use crate::engine::encode::encode_buffer;
+use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
+use crate::engine::planner::build_plan;
+use crate::error::AppError;
+use bytes::Bytes;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
+
+/// Granularity for the byte-weighted pixel memory semaphore: 1 permit = 64 KiB of live pixel buffers.
+/// Using 64 KiB chunks allows up to 256 TiB budgets inside Tokio's `u32` `acquire_many` permit API!
+const PERMIT_UNIT_BYTES: u64 = 64 * 1024;
+
+#[derive(Debug, Clone)]
+pub struct TransformOutput {
+    pub bytes: Bytes,
+    pub format: ResolvedFormat,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone)]
+pub struct ImageEngine {
+    max_src_dimension: u32,
+    max_src_pixels: u64,
+    pixel_budget_bytes: u64,
+    default_quality: u8,
+    queue_timeout: Duration,
+    worker_semaphore: Arc<Semaphore>,
+    memory_semaphore: Arc<Semaphore>,
+    total_memory_permits: u32,
+}
+
+impl ImageEngine {
+    pub fn new(cfg: &AppConfig) -> Self {
+        let workers = cfg.workers.max(1);
+        let total_memory_permits =
+            (cfg.pixel_budget_bytes / PERMIT_UNIT_BYTES).clamp(16, u32::MAX as u64 / 2) as u32;
+
+        Self {
+            max_src_dimension: cfg.max_src_dimension,
+            max_src_pixels: cfg.max_src_pixels,
+            pixel_budget_bytes: cfg.pixel_budget_bytes,
+            default_quality: cfg.default_quality,
+            queue_timeout: Duration::from_millis(cfg.queue_timeout_ms.max(100)),
+            worker_semaphore: Arc::new(Semaphore::new(workers)),
+            memory_semaphore: Arc::new(Semaphore::new(total_memory_permits as usize)),
+            total_memory_permits,
+        }
+    }
+
+    pub fn active_memory_budget_used_bytes(&self) -> u64 {
+        let avail = self.memory_semaphore.available_permits() as u64;
+        let total = self.total_memory_permits as u64;
+        total.saturating_sub(avail) * PERMIT_UNIT_BYTES
+    }
+
+    pub fn available_workers(&self) -> usize {
+        self.worker_semaphore.available_permits()
+    }
+
+    /// Header-only inspection (< 50 microseconds, zero bitmap decode).
+    pub fn inspect(&self, src_bytes: &[u8]) -> Result<ImageMetadata, AppError> {
+        sniff_header(src_bytes, self.max_src_dimension, self.max_src_pixels)
+    }
+
+    /// Resolves `OutputFormat::Auto` based on negotiated preference or original source format.
+    pub fn resolve_output_format(
+        requested: OutputFormat,
+        preferred_auto: Option<ResolvedFormat>,
+        source_format: ResolvedFormat,
+    ) -> ResolvedFormat {
+        match requested {
+            OutputFormat::Auto => preferred_auto.unwrap_or(source_format),
+            OutputFormat::Jpeg => ResolvedFormat::Jpeg,
+            OutputFormat::Png => ResolvedFormat::Png,
+            OutputFormat::Webp => ResolvedFormat::Webp,
+            OutputFormat::Avif => ResolvedFormat::Avif,
+            OutputFormat::Gif => ResolvedFormat::Gif,
+            OutputFormat::Tiff => ResolvedFormat::Tiff,
+        }
+    }
+
+    /// Executes the full zero-waste pipeline under both CPU worker & byte-weighted pixel RAM admission control.
+    pub async fn execute(
+        &self,
+        src_bytes: Bytes,
+        req: TransformRequest,
+        preferred_auto_format: Option<ResolvedFormat>,
+    ) -> Result<TransformOutput, AppError> {
+        let start = Instant::now();
+        let meta = self.inspect(&src_bytes)?;
+        let target_format =
+            Self::resolve_output_format(req.output_format, preferred_auto_format, meta.format);
+
+        // Fast-path passthrough: if zero ops, same format, no forced quality re-encode, and orientation==1
+        if req.ops.is_empty()
+            && target_format == meta.format
+            && req.quality.is_none()
+            && (!req.auto_orient || meta.orientation <= 1)
+            && !req.strip_metadata
+        {
+            return Ok(TransformOutput {
+                bytes: src_bytes,
+                format: meta.format,
+                width: meta.width,
+                height: meta.height,
+            });
+        }
+
+        let plan = build_plan(&meta, &req, target_format, self.default_quality);
+
+        // Compute byte-weighted permits needed (capped at total pool capacity so a valid large image can run solo)
+        let needed_permits = ((plan.estimated_peak_bytes.div_ceil(PERMIT_UNIT_BYTES)) as u32)
+            .clamp(1, self.total_memory_permits);
+
+        let _mem_permit = tokio::time::timeout(
+            self.queue_timeout,
+            self.memory_semaphore.acquire_many(needed_permits),
+        )
+        .await
+        .map_err(|_| {
+            metrics::counter!("vixel_overloaded_total", "reason" => "pixel_memory_budget")
+                .increment(1);
+            AppError::Overloaded(format!(
+                "timed out waiting for {} KiB pixel memory permit",
+                (needed_permits as u64 * PERMIT_UNIT_BYTES) / 1024
+            ))
+        })?
+        .map_err(|_| AppError::Internal("memory semaphore closed".into()))?;
+
+        let _cpu_permit = tokio::time::timeout(self.queue_timeout, self.worker_semaphore.acquire())
+            .await
+            .map_err(|_| {
+                metrics::counter!("vixel_overloaded_total", "reason" => "worker_queue")
+                    .increment(1);
+                AppError::Overloaded("timed out waiting for CPU worker slot".into())
+            })?
+            .map_err(|_| AppError::Internal("worker semaphore closed".into()))?;
+
+        let max_alloc = self.pixel_budget_bytes;
+        let out = tokio::task::spawn_blocking(move || {
+            run_pipeline_sync(&src_bytes, &meta, &req, &plan, max_alloc)
+        })
+        .await
+        .map_err(|e| AppError::Internal(format!("worker task panicked: {e}")))??;
+
+        metrics::histogram!(
+            "vixel_transform_duration_seconds",
+            "format" => out.format.as_str()
+        )
+        .record(start.elapsed().as_secs_f64());
+
+        Ok(out)
+    }
+
+    /// Synchronous entrypoint for standalone CLI (`vixel process`) and Criterion benchmarks.
+    pub fn execute_sync(
+        &self,
+        src_bytes: &[u8],
+        req: &TransformRequest,
+        preferred_auto_format: Option<ResolvedFormat>,
+    ) -> Result<TransformOutput, AppError> {
+        let meta = self.inspect(src_bytes)?;
+        let target_format =
+            Self::resolve_output_format(req.output_format, preferred_auto_format, meta.format);
+        let plan = build_plan(&meta, req, target_format, self.default_quality);
+        run_pipeline_sync(src_bytes, &meta, req, &plan, self.pixel_budget_bytes)
+    }
+}
+
+fn run_pipeline_sync(
+    src_bytes: &[u8],
+    meta: &ImageMetadata,
+    req: &TransformRequest,
+    plan: &planner::ExecutionPlan,
+    max_alloc_bytes: u64,
+) -> Result<TransformOutput, AppError> {
+    let mut buf = decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?;
+
+    if plan.apply_exif_before_ops {
+        buf = filter::apply_exif_orientation(buf, meta.orientation);
+    }
+
+    for op in &req.ops {
+        buf = match op {
+            Operation::AutoRotate => {
+                // Already applied via plan.apply_exif_before_ops if auto_orient was true;
+                // apply now only if auto_orient was false on the request
+                if !req.auto_orient && meta.orientation > 1 {
+                    filter::apply_exif_orientation(buf, meta.orientation)
+                } else {
+                    buf
+                }
+            }
+            Operation::Extract {
+                left,
+                top,
+                width,
+                height,
+            } => filter::execute_extract(&buf, *left, *top, *width, *height)?,
+            Operation::Resize {
+                width,
+                height,
+                scale,
+                fit,
+                gravity,
+                enlarge,
+            } => resize::execute_resize(buf, *width, *height, *scale, *fit, *gravity, *enlarge)?,
+            Operation::Rotate { angle } => filter::execute_rotate(buf, *angle),
+            Operation::FlipHorizontal => {
+                filter::flip_horizontal_inplace(&mut buf);
+                buf
+            }
+            Operation::FlipVertical => {
+                filter::flip_vertical_inplace(&mut buf);
+                buf
+            }
+            Operation::Blur { sigma } => filter::gaussian_blur(buf, *sigma),
+            Operation::Sharpen { sigma } => filter::sharpen(buf, *sigma),
+            Operation::Grayscale => filter::grayscale(buf),
+            Operation::WatermarkText {
+                text,
+                opacity,
+                gravity,
+                scale,
+                color,
+            } => {
+                watermark::apply_text_watermark(&mut buf, text, *opacity, *gravity, *scale, *color);
+                buf
+            }
+        };
+    }
+
+    let final_w = buf.width;
+    let final_h = buf.height;
+    let encoded = encode_buffer(buf, plan.target_format, plan.quality)?;
+
+    Ok(TransformOutput {
+        bytes: encoded,
+        format: plan.target_format,
+        width: final_w,
+        height: final_h,
+    })
+}

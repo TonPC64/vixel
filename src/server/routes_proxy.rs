@@ -1,0 +1,295 @@
+use crate::cache::key::{compute_cache_key, key_to_etag};
+use crate::config::WatermarkPreset;
+use crate::engine::ops::{FitMode, Gravity, Operation, OutputFormat, Rotation, TransformRequest};
+use crate::error::AppError;
+use crate::server::AppState;
+use crate::server::negotiate::{
+    build_image_response, build_not_modified_response, matches_if_none_match,
+    negotiate_auto_format, should_bypass_cache,
+};
+use axum::{
+    extract::{OriginalUri, Path, State},
+    http::HeaderMap,
+    response::Response,
+};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Handles `GET /px/{sig}/{options}/{*target}` (`imageproxy`-style signed & unsigned URLs).
+pub async fn handle_proxy(
+    State(state): State<Arc<AppState>>,
+    OriginalUri(orig_uri): OriginalUri,
+    headers: HeaderMap,
+    Path((sig, options, target_path)): Path<(String, String, String)>,
+) -> Result<Response, AppError> {
+    // Preserve query parameters belonging to the remote image URL (e.g. presigned S3 / CDN tokens)
+    let full_target = if let Some(q) = orig_uri.query() {
+        format!("{target_path}?{q}")
+    } else {
+        target_path
+    };
+
+    let signed_payload = format!("{options}/{full_target}");
+    state
+        .security
+        .verify_proxy_signature(&sig, &signed_payload)?;
+
+    let source_ref = state.sources.parse_proxy_target(&full_target)?;
+    let req = parse_proxy_options(&options, &state.config.watermarks)?;
+
+    let vary_accept = req.output_format == OutputFormat::Auto
+        && (state.config.auto_avif || state.config.auto_webp);
+    let preferred_auto = if req.output_format == OutputFormat::Auto {
+        negotiate_auto_format(&headers, state.config.auto_avif, state.config.auto_webp)
+    } else {
+        None
+    };
+
+    let cache_key = compute_cache_key(
+        &source_ref,
+        &req,
+        preferred_auto,
+        state.config.default_quality,
+    );
+    let etag = key_to_etag(&cache_key);
+
+    let bypass = should_bypass_cache(&headers, false);
+    if !bypass && matches_if_none_match(&headers, &etag) {
+        metrics::counter!("vixel_http_304_total").increment(1);
+        return Ok(build_not_modified_response(
+            &etag,
+            &state.config.cache_control,
+            vary_accept,
+        ));
+    }
+
+    let state_clone = state.clone();
+    let (cached, tier) = state
+        .cache
+        .get_or_compute(cache_key, bypass, move || async move {
+            let src_bytes = state_clone.sources.fetch(&source_ref).await?;
+            state_clone
+                .engine
+                .execute(src_bytes, req, preferred_auto)
+                .await
+        })
+        .await?;
+
+    Ok(build_image_response(
+        cached,
+        tier,
+        &state.config.cache_control,
+        vary_accept,
+    ))
+}
+
+/// Parses `imageproxy`-compatible comma-separated option tokens into a `TransformRequest`.
+pub fn parse_proxy_options(
+    raw_opts: &str,
+    presets: &HashMap<String, WatermarkPreset>,
+) -> Result<TransformRequest, AppError> {
+    let mut req = TransformRequest::default();
+    let trimmed = raw_opts.trim();
+    if trimmed.is_empty() || trimmed == "-" || trimmed.eq_ignore_ascii_case("none") {
+        return Ok(req);
+    }
+
+    let mut width: Option<u32> = None;
+    let mut height: Option<u32> = None;
+    let mut scale: Option<f32> = None;
+    let mut fit = FitMode::Cover;
+    let mut gravity = Gravity::Center;
+    let mut enlarge = false;
+    let mut has_resize = false;
+
+    let mut post_ops: Vec<Operation> = Vec::new();
+
+    for token in trimmed.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        let lower = token.to_ascii_lowercase();
+
+        // Format overrides
+        if let Some(fmt) = OutputFormat::from_name(&lower) {
+            req.output_format = fmt;
+            continue;
+        }
+
+        match lower.as_str() {
+            "fit" | "contain" => {
+                fit = FitMode::Contain;
+                continue;
+            }
+            "fill" | "crop" | "cover" => {
+                fit = FitMode::Cover;
+                continue;
+            }
+            "smart" | "sc" | "smartcrop" => {
+                fit = FitMode::Smart;
+                continue;
+            }
+            "exact" | "stretch" => {
+                fit = FitMode::Exact;
+                continue;
+            }
+            "enlarge" | "upscale" => {
+                enlarge = true;
+                continue;
+            }
+            "top" | "north" | "bottom" | "south" | "left" | "west" | "right" | "east"
+            | "northeast" | "northwest" | "southeast" | "southwest" => {
+                gravity = Gravity::from_name(&lower);
+                continue;
+            }
+            "fh" | "flop" => {
+                post_ops.push(Operation::FlipHorizontal);
+                continue;
+            }
+            "fv" | "flip" => {
+                post_ops.push(Operation::FlipVertical);
+                continue;
+            }
+            "grayscale" | "bw" | "grey" => {
+                post_ops.push(Operation::Grayscale);
+                continue;
+            }
+            "raw" => continue,
+            _ => {}
+        }
+
+        // Quality: q80
+        if let Some(q_str) = lower.strip_prefix('q') {
+            if let Ok(q) = q_str.parse::<u8>() {
+                if (1..=100).contains(&q) {
+                    req.quality = Some(q);
+                    continue;
+                }
+            }
+        }
+
+        // Rotation: r90, r180, r270
+        if let Some(r_str) = lower.strip_prefix('r') {
+            if let Ok(deg) = r_str.parse::<i32>() {
+                let angle = Rotation::from_degrees(deg).ok_or_else(|| {
+                    AppError::BadRequest(format!(
+                        "unsupported rotation angle {deg} (use 90/180/270)"
+                    ))
+                })?;
+                post_ops.push(Operation::Rotate { angle });
+                continue;
+            }
+        }
+
+        // Blur: blur:2.5
+        if let Some(b_str) = lower.strip_prefix("blur:") {
+            let sigma = b_str
+                .parse::<f32>()
+                .map_err(|_| AppError::BadRequest(format!("invalid blur sigma '{b_str}'")))?;
+            post_ops.push(Operation::Blur { sigma });
+            continue;
+        }
+
+        // Sharpen: sharpen:1.5
+        if let Some(s_str) = lower.strip_prefix("sharpen:") {
+            let sigma = s_str
+                .parse::<f32>()
+                .map_err(|_| AppError::BadRequest(format!("invalid sharpen sigma '{s_str}'")))?;
+            post_ops.push(Operation::Sharpen { sigma });
+            continue;
+        }
+
+        // Named watermark preset: wm:copyright
+        if let Some(wm_name) = token
+            .strip_prefix("wm:")
+            .or_else(|| token.strip_prefix("WM:"))
+        {
+            let preset = presets.get(wm_name).ok_or_else(|| {
+                AppError::BadRequest(format!("unknown watermark preset '{wm_name}'"))
+            })?;
+            if let Some(ref text) = preset.text {
+                post_ops.push(Operation::WatermarkText {
+                    text: text.clone(),
+                    opacity: preset.opacity,
+                    gravity: Gravity::from_name(&preset.position),
+                    scale: preset.scale,
+                    color: [255, 255, 255],
+                });
+            }
+            continue;
+        }
+
+        // Scale factor: 0.5x
+        if let Some(scale_part) = lower.strip_suffix('x') {
+            if scale_part.contains('.') {
+                let s = scale_part
+                    .parse::<f32>()
+                    .map_err(|_| AppError::BadRequest(format!("invalid scale '{token}'")))?;
+                scale = Some(s);
+                has_resize = true;
+                continue;
+            }
+        }
+
+        // Dimensions: `300x200`, `300x`, `x200`, `w300`, `h200`, or single integer `300` (300x300)
+        if let Some((w_str, h_str)) = lower.split_once('x') {
+            if !w_str.is_empty() {
+                let w = w_str
+                    .parse::<u32>()
+                    .map_err(|_| AppError::BadRequest(format!("invalid width in '{token}'")))?;
+                if w > 0 {
+                    width = Some(w);
+                }
+            }
+            if !h_str.is_empty() {
+                let h = h_str
+                    .parse::<u32>()
+                    .map_err(|_| AppError::BadRequest(format!("invalid height in '{token}'")))?;
+                if h > 0 {
+                    height = Some(h);
+                }
+            }
+            has_resize = true;
+            continue;
+        }
+
+        if let Some(w_str) = lower.strip_prefix('w') {
+            if let Ok(w) = w_str.parse::<u32>() {
+                width = Some(w);
+                has_resize = true;
+                continue;
+            }
+        }
+        if let Some(h_str) = lower.strip_prefix('h') {
+            if let Ok(h) = h_str.parse::<u32>() {
+                height = Some(h);
+                has_resize = true;
+                continue;
+            }
+        }
+
+        if let Ok(sq) = lower.parse::<u32>() {
+            if sq > 0 {
+                width = Some(sq);
+                height = Some(sq);
+                has_resize = true;
+                continue;
+            }
+        }
+
+        return Err(AppError::BadRequest(format!(
+            "unrecognized proxy option '{token}'"
+        )));
+    }
+
+    if has_resize {
+        req.ops.push(Operation::Resize {
+            width,
+            height,
+            scale,
+            fit,
+            gravity,
+            enlarge,
+        });
+    }
+    req.ops.extend(post_ops);
+
+    Ok(req)
+}

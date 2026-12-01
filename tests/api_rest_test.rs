@@ -1,0 +1,152 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use image::{ImageBuffer, Rgb};
+use tower::ServiceExt;
+use vixel::cgroup::SystemResources;
+use vixel::config::AppConfig;
+use vixel::server::{AppState, build_router};
+
+fn make_jpeg(w: u32, h: u32) -> Vec<u8> {
+    let img = ImageBuffer::from_fn(w, h, |x, y| {
+        Rgb([((x * 3) % 255) as u8, ((y * 5) % 255) as u8, 128])
+    });
+    let mut out = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+    enc.encode(&img, w, h, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    out
+}
+
+#[tokio::test]
+async fn test_imaginary_rest_upload_multipart_pipeline_and_info() {
+    let sys = SystemResources::detect();
+    let mut cfg = AppConfig::auto_tuned(&sys);
+    cfg.api_keys = vec!["my-service-token".to_string()];
+    cfg.auto_webp = false;
+
+    let state = AppState::new(cfg, sys, None).unwrap();
+    let app = build_router(state);
+
+    let sample = make_jpeg(800, 600);
+
+    // 1. Missing API key rejected
+    let unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/resize?width=200&height=150")
+                .body(Body::from(sample.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // 2. POST /info header inspection returns fast accurate JSON
+    let info_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/info")
+                .header("x-api-key", "my-service-token")
+                .body(Body::from(sample.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(info_resp.status(), StatusCode::OK);
+    let info_json: serde_json::Value =
+        serde_json::from_slice(&info_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(info_json["width"], 800);
+    assert_eq!(info_json["height"], 600);
+    assert_eq!(info_json["type"], "jpeg");
+    assert_eq!(info_json["channels"], 3);
+    assert_eq!(info_json["hasAlpha"], false);
+
+    // 3. POST /crop via multipart/form-data
+    let boundary = "----VixelBoundary98765";
+    let mut mp_body = Vec::new();
+    mp_body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pic.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    mp_body.extend_from_slice(&sample);
+    mp_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let mp_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/crop?width=250&height=250&type=png")
+                .header("x-api-key", "my-service-token")
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(mp_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mp_resp.status(), StatusCode::OK);
+    assert_eq!(
+        mp_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/png"
+    );
+    let mp_img =
+        image::load_from_memory(&mp_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!((mp_img.width(), mp_img.height()), (250, 250));
+
+    // 4. POST /pipeline (extract -> resize -> rotate 90 -> grayscale -> watermark -> webp)
+    let ops_json = serde_json::json!([
+        {"operation": "extract", "params": {"left": 50, "top": 50, "areawidth": 600, "areaheight": 400}},
+        {"operation": "resize", "params": {"width": 300, "height": 200}},
+        {"operation": "rotate", "params": {"rotate": 90}},
+        {"operation": "grayscale"},
+        {"operation": "watermark", "params": {"text": "VIXEL", "opacity": 0.8}},
+        {"operation": "convert", "params": {"type": "webp"}}
+    ])
+    .to_string();
+    let encoded_ops: String = url::form_urlencoded::byte_serialize(ops_json.as_bytes()).collect();
+
+    let pipe_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/pipeline?operations={encoded_ops}"))
+                .header("x-api-key", "my-service-token")
+                .body(Body::from(sample))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pipe_resp.status(), StatusCode::OK);
+    assert_eq!(
+        pipe_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/webp"
+    );
+    // 300x200 rotated 90 degrees -> 200x300!
+    let pipe_img =
+        image::load_from_memory(&pipe_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!((pipe_img.width(), pipe_img.height()), (200, 300));
+
+    // 5. GET /health telemetry check
+    let health_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(health_resp.status(), StatusCode::OK);
+}
