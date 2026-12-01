@@ -15,7 +15,7 @@ use axum::{
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Handles `GET /px/{sig}/{options}/{*target}` (`imageproxy`-style signed & unsigned URLs).
+/// Handles `GET /px/{sig}/{options}/{*target}` proxy requests.
 pub async fn handle_proxy(
     State(state): State<Arc<AppState>>,
     OriginalUri(orig_uri): OriginalUri,
@@ -84,7 +84,7 @@ pub async fn handle_proxy(
     ))
 }
 
-/// Parses `imageproxy`-compatible comma-separated option tokens into a `TransformRequest`.
+/// Parses comma-separated proxy option tokens into a `TransformRequest`.
 pub fn parse_proxy_options(
     raw_opts: &str,
     presets: &HashMap<String, WatermarkPreset>,

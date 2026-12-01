@@ -64,12 +64,12 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/", get(routes_system::handle_root))
         .route("/health", get(routes_system::handle_health))
         .route("/metrics", get(routes_system::handle_metrics))
-        // Mode A: imageproxy-style path proxy
+        // Signed & unsigned path proxy
         .route(
             "/px/{sig}/{options}/{*target}",
             get(routes_proxy::handle_proxy),
         )
-        // Mode B: imaginary-style GET & POST endpoints
+        // Direct transform, pipeline, and inspection endpoints
         .route(
             "/resize",
             get(routes_rest::handle_resize).post(routes_rest::handle_resize),
