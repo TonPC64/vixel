@@ -26,7 +26,7 @@ cache_control = "public, max-age=31536000, immutable"
 hmac_keys = []                   # e.g. ["primary-secret-key", "old-rollover-key"]
 allow_unsigned = true            # Automatically defaults to false if hmac_keys is non-empty
 api_keys = []                    # Optional API keys for /resize, /pipeline, POST endpoints
-allowed_hosts = []               # Glob patterns, e.g. ["*.example.com", "images.unsplash.com"]
+allowed_hosts = []               # Glob patterns, e.g. ["picsum.photos", "*.picsum.photos"]
 allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 SSRF at DNS connect
 
 # Sources

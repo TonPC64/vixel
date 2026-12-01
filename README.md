@@ -18,18 +18,26 @@ Start `vixel` locally with a single command (automatically pulls `linux/amd64` o
 docker run -d --name vixel -p 8080:8080 ghcr.io/tonpc64/vixel:latest
 ```
 
-Now test it immediately in your browser or terminal:
+Now test it immediately in your browser or terminal (uses live sample photos from [picsum.photos](https://picsum.photos)):
 
 ```bash
-# 1. Resize & smart-crop any remote image on the fly (auto-serves WebP to browsers)
+# 1. Proxy & smart-crop a 1600x1200 photo to 400x300 (auto-serves WebP to browsers)
 open "http://localhost:8080/px/unsafe/400x300,smart/https://picsum.photos/id/1025/1600/1200.jpg"
 
-# 2. Upload & convert a local image file to WebP
-curl -X POST "http://localhost:8080/resize?width=400&type=webp" \
-  --data-binary @photo.jpg -o thumb.webp
+# 2. Inspect remote image dimensions & metadata (<50µs header sniff after fetch)
+curl -s "http://localhost:8080/info?url=https://picsum.photos/id/1015/1920/1080.jpg"
 
-# 3. Inspect live worker pool, memory budget, and SIMD status
-curl -s http://localhost:8080/health | jq
+# 3. Convert a remote photo to grayscale + watermark via JSON pipeline
+curl -G -s "http://localhost:8080/pipeline" \
+  --data-urlencode "url=https://picsum.photos/id/237/1200/800.jpg" \
+  --data-urlencode 'operations=[
+    {"operation":"smartcrop","params":{"width":500,"height":500}},
+    {"operation":"watermark","params":{"text":"VIXEL","opacity":0.8}},
+    {"operation":"convert","params":{"type":"webp"}}
+  ]' -o puppy.webp
+
+# 4. Inspect live worker pool, memory budget, and SIMD status
+curl -s http://localhost:8080/health
 ```
 
 ### Common Docker Recipes
@@ -53,14 +61,15 @@ docker run -d --name vixel \
   -p 8080:8080 \
   --cpus="2" --memory="512m" \
   -e VIXEL_HMAC_KEYS="my-production-secret" \
-  -e VIXEL_ALLOWED_HOSTS="*.example.com,images.unsplash.com" \
+  -e VIXEL_ALLOWED_HOSTS="picsum.photos,*.picsum.photos" \
   -e VIXEL_AUTO_WEBP="true" \
   --restart unless-stopped \
   ghcr.io/tonpc64/vixel:latest
 
 # 2. Generate a signed URL using the container itself (no local CLI install needed)
-docker run --rm ghcr.io/tonpc64/vixel:latest \
-  sign --key my-production-secret "400x300,smart,q85/https://images.unsplash.com/photo-1"
+SIGNED_PATH=$(docker run --rm ghcr.io/tonpc64/vixel:latest \
+  sign --key my-production-secret "400x300,smart,q85/https://picsum.photos/id/1025/1600/1200.jpg")
+echo "http://localhost:8080${SIGNED_PATH}"
 ```
 
 ---
@@ -178,8 +187,8 @@ docker compose up -d
 Sign a transformation path for direct CDN and browser `<img src>` delivery:
 
 ```bash
-$ vixel sign --key my-primary-secret "300x200,smart,q85/https://images.example.com/hero.jpg"
-/px/n8Z.../300x200,smart,q85/https://images.example.com/hero.jpg
+$ vixel sign --key my-primary-secret "300x200,smart,q85/https://picsum.photos/id/1015/1920/1080.jpg"
+/px/7rB1xL9.../300x200,smart,q85/https://picsum.photos/id/1015/1920/1080.jpg
 ```
 
 Comma-separated proxy options:
@@ -188,7 +197,7 @@ Comma-separated proxy options:
 - **Gravity**: `center`, `top`/`north`, `bottom`/`south`, `left`/`west`, `right`/`east`, `northeast`, `northwest`, `southeast`, `southwest`
 - **Filters & Orientation**: `q80` (`1..100`), `r90` / `r180` / `r270`, `fh` (flip horizontal), `fv` (flip vertical), `blur:2.5`, `sharpen:1.2`, `grayscale`, `wm:<preset>`
 - **Format**: `auto` (negotiates `image/avif` or `image/webp` from `Accept` with `Vary: Accept`), `jpeg`, `png`, `webp`, `avif`, `gif`, `tiff`
-- **Sources**: `https://...`, `http://...`, `fs:///path/in/root.jpg`, `s3://bucket/key.jpg`
+- **Sources**: `https://picsum.photos/id/237/1200/800.jpg`, `fs:///path/in/root.jpg`, `s3://bucket/key.jpg`
 
 Set `VIXEL_ALLOW_UNSIGNED=true` on trusted internal networks to allow `/px/unsafe/{options}/{source}`.
 
@@ -197,22 +206,26 @@ Set `VIXEL_ALLOW_UNSIGNED=true` on trusted internal networks to allow `/px/unsaf
 Every action endpoint accepts `GET` (`?url=`, `?file=`, `?s3=`) and `POST` (raw image bytes or `multipart/form-data`), with optional `X-API-Key` or `Authorization: Bearer` authentication:
 
 ```bash
-# Upload and resize to WebP
+# Resize a remote URL directly to WebP via GET
+curl -s "http://localhost:8080/resize?width=400&height=300&nocrop=true&type=webp&url=https://picsum.photos/id/1025/1600/1200.jpg" \
+  -o pug.webp
+
+# Or upload a local image file directly via POST
 curl -X POST "http://localhost:8080/resize?width=400&height=300&nocrop=true&type=webp" \
-  --data-binary @photo.jpg -o thumb.webp
+  --data-binary @pug.webp -o pug-reencoded.webp
 
 # Header-only metadata inspection (<50µs, zero pixel decode)
-curl -X POST "http://localhost:8080/info" --data-binary @photo.jpg
+curl -s "http://localhost:8080/info?url=https://picsum.photos/id/1015/1920/1080.jpg"
 
 # Multi-step in-memory JSON pipeline (single decode, zero intermediate re-encoding)
-curl -X POST --data-binary @photo.jpg \
-  --get --data-urlencode 'operations=[
+curl -G -s "http://localhost:8080/pipeline" \
+  --data-urlencode "url=https://picsum.photos/id/237/1200/800.jpg" \
+  --data-urlencode 'operations=[
     {"operation":"smartcrop","params":{"width":600,"height":600}},
     {"operation":"sharpen","params":{"sigma":1.0}},
     {"operation":"watermark","params":{"text":"© Vixel","opacity":0.7}},
     {"operation":"convert","params":{"type":"webp"}}
-  ]' \
-  "http://localhost:8080/pipeline" -o final.webp
+  ]' -o final.webp
 ```
 
 Endpoints: `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/thumbnail`, `/rotate`, `/autorotate`, `/flip`, `/flop`, `/blur`, `/sharpen`, `/grayscale`, `/watermark`, `/convert`, `/pipeline`, `/info`, `/health`, `/metrics`.
@@ -225,11 +238,12 @@ Endpoints: `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/t
 # Inspect detected CPU SIMD instructions, cgroup limits, and memory budgets
 vixel doctor
 
-# Single-file CLI processing
-vixel process input.jpg -o output.webp --width 800 --height 600 --fit smart -q 82
+# Download a sample photo and process it locally from the CLI
+curl -fsSL "https://picsum.photos/id/1025/1600/1200.jpg" -o sample.jpg
+vixel process sample.jpg -o output.webp --width 800 --height 600 --fit smart -q 82
 
 # Built-in async HTTP load & latency benchmark tool
-vixel bench --url "http://localhost:8080/px/unsafe/300x200/https://..." -c 64 -d 10
+vixel bench --url "http://localhost:8080/px/unsafe/300x200/https://picsum.photos/id/1025/1600/1200.jpg" -c 64 -d 10
 ```
 
 ## License
