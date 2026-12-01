@@ -38,25 +38,31 @@ fi
 
 IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVICE}:latest"
 
-TMP_CTX="$(mktemp -d)"
-trap 'rm -rf "$TMP_CTX"' EXIT
+SRC_IMAGE="ghcr.io/tonpc64/vixel:latest"
 
-cat > "$TMP_CTX/Dockerfile" <<'EOF'
-FROM ghcr.io/tonpc64/vixel:latest
-EOF
-
-cat > "$TMP_CTX/cloudbuild.yaml" <<EOF
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    # Preferred: mirror with local Docker (e.g. Cloud Shell). Needs only Artifact Registry write access,
+    # not Cloud Build / serviceusage.services.use.
+    echo "==> [3/4] Mirroring $SRC_IMAGE (linux/amd64) -> $IMAGE_URI using local Docker..."
+    gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+    docker pull --platform=linux/amd64 "$SRC_IMAGE"
+    docker tag "$SRC_IMAGE" "$IMAGE_URI"
+    docker push "$IMAGE_URI"
+else
+    # Fallback: Cloud Build (requires roles/cloudbuild.builds.editor + roles/serviceusage.serviceUsageConsumer)
+    TMP_CTX="$(mktemp -d)"
+    trap 'rm -rf "$TMP_CTX"' EXIT
+    printf 'FROM %s\n' "$SRC_IMAGE" > "$TMP_CTX/Dockerfile"
+    cat > "$TMP_CTX/cloudbuild.yaml" <<EOF
 steps:
   - name: gcr.io/cloud-builders/docker
-    args: ["build", "--network=cloudbuild", "-t", "${IMAGE_URI}", "."]
+    args: ["build", "-t", "${IMAGE_URI}", "."]
 images:
   - "${IMAGE_URI}"
 EOF
-
-echo "==> [3/4] Importing prebuilt linux/amd64 image into Artifact Registry (~15s) -> $IMAGE_URI..."
-gcloud builds submit "$TMP_CTX" \
-    --config "$TMP_CTX/cloudbuild.yaml" \
-    --project "$PROJECT_ID"
+    echo "==> [3/4] Local Docker not found; importing via Cloud Build -> $IMAGE_URI..."
+    gcloud builds submit "$TMP_CTX" --config "$TMP_CTX/cloudbuild.yaml" --project "$PROJECT_ID"
+fi
 
 echo "==> [4/4] Deploying '$SERVICE' to Google Cloud Run ($REGION, Gen2, 512Mi)..."
 gcloud run deploy "$SERVICE" \
