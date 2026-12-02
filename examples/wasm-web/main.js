@@ -16,8 +16,9 @@ const elapsed = document.querySelector("#elapsed");
 const download = document.querySelector("#download");
 const worker = new Worker(new URL("./resize-worker.js", import.meta.url), { type: "module" });
 let source;
+let sourceRevision = 0;
 
-function preview(image, details, blob, sourceLabel) {
+function preview(image, details, blob, { sourceLabel, onError } = {}) {
   if (image.hasAttribute("src")) URL.revokeObjectURL(image.src);
   image.onload = null;
   image.onerror = null;
@@ -28,7 +29,8 @@ function preview(image, details, blob, sourceLabel) {
 
   image.onerror = () => {
     image.hidden = true;
-    details.textContent = "Preview unavailable";
+    details.textContent = onError ? "Preparing preview…" : "Preview unavailable";
+    onError?.();
   };
   image.onload = () => {
     const size = (blob.size / 1024).toFixed(1);
@@ -47,7 +49,10 @@ function clearOutput() {
 function selectImage(file) {
   const tooLarge = file.size > 32 * 1024 * 1024;
   source = file;
-  preview(original, originalDetails, tooLarge ? undefined : file);
+  const previewId = ++sourceRevision;
+  preview(original, originalDetails, tooLarge ? undefined : file, {
+    onError: () => worker.postMessage({ source: file, width: 1024, height: 1024, format: "jpeg", previewId }),
+  });
   clearOutput();
   resizeButton.disabled = tooLarge;
   status.textContent = tooLarge ? "Choose an image no larger than 32 MiB." : "Set the bounds, then resize the image.";
@@ -73,21 +78,28 @@ form.addEventListener("submit", (event) => {
     height: height.valueAsNumber,
     format: format.value,
     quality: quality.valueAsNumber,
-    needsPreview: !original.naturalWidth,
   });
 });
 
 worker.addEventListener("message", ({ data }) => {
+  if (data.previewId !== undefined) {
+    if (data.previewId !== sourceRevision) return;
+    const size = (source.size / 1024).toFixed(1);
+    const sourceLabel = data.dimensions ? `${data.dimensions.join(" × ")} · ${size} KiB` : `${size} KiB original`;
+    if (data.error) {
+      originalDetails.textContent = data.dimensions ? `${sourceLabel} · Preview unavailable` : "Preview unavailable";
+    } else {
+      preview(original, originalDetails, data.blob, { sourceLabel });
+    }
+    return;
+  }
+
   fields.disabled = false;
   if (data.error) {
     status.textContent = data.error;
     return;
   }
 
-  if (data.sourcePreview) {
-    const size = (source.size / 1024).toFixed(1);
-    preview(original, originalDetails, data.sourcePreview, `HEIC/HEIF preview · ${size} KiB original`);
-  }
   preview(result, resultDetails, data.blob);
   const qualityLabel = format.value === "webp-lossy" ? ` · Quality ${quality.valueAsNumber}` : "";
   outputFormat.textContent = `${format.selectedOptions[0].textContent}${qualityLabel}`;

@@ -20,7 +20,7 @@ Open the local URL printed by Vite. The demo and the three guides are available 
 ## Resize an image
 
 1. Open the demo to see the sample resized to 600 × 400 and encoded as lossy WebP at quality 80.
-2. Choose a JPEG, PNG, WebP, GIF, HEIC, or HEIF file under **Image**. The demo accepts iPhone High Efficiency photos and PNG screenshots.
+2. Choose a JPEG, PNG, WebP, GIF, HEIC, or HEIF file under **Image**. The preview shows the original width, height, and file size after selection.
 3. Enter your maximum width and height, choose an output format, and click **Resize image**. Try WebP quality 50 and 90 to compare the results. Vixel preserves the aspect ratio and leaves smaller images at their original dimensions.
 4. Compare the output dimensions, file size, format, size change, and processing time, then click **Download image**. The size change compares the download with the original file.
 

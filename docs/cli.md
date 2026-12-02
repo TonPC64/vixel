@@ -28,7 +28,7 @@ cargo install --path . --locked --bin vixel
 
 ## Inspect an image
 
-Run `img info` to print the source image metadata as JSON. This command reads image headers without decoding pixels. If you installed v0.2.0, build the CLI from a current checkout to get `img info`.
+Run `img info` in v0.3.0 or newer to print the source image metadata as JSON. This command reads image headers without decoding pixels.
 
 ```sh
 vixel img info photo.jpg
@@ -52,7 +52,7 @@ Specify the output filename with `-o`. Vixel infers the format from its extensio
 vixel img process photo.jpg -o thumbnail.webp --width 800 --height 600 --fit contain
 ```
 
-Build from source to inspect and convert the primary still image in an iPhone HEIC or HEIF file. Choose an output format such as JPEG or WebP. The decoder produces 8-bit sRGB pixels. Files that use PQ or HLG HDR transfer curves require conversion to SDR first.
+Use v0.3.0 or newer to inspect and convert the primary still image in an iPhone HEIC or HEIF file. Choose an output format such as JPEG or WebP. The decoder produces 8-bit sRGB pixels. Files that use PQ or HLG HDR transfer curves require conversion to SDR first.
 
 ```sh
 vixel img info IMG_1234.HEIC

@@ -108,16 +108,28 @@ After calling `await init()` once, pass a `Uint8Array` to `resize(input, maxWidt
 
 The module reads JPEG, PNG, WebP, GIF, TIFF, BMP, and ICO. It writes JPEG, PNG, lossless WebP, GIF, and TIFF. Animated inputs produce a still image. Input limits are 32 MiB, 24 megapixels, and 8192 pixels per side. Run `resize` in a Web Worker to keep the page responsive while processing large files.
 
-The source-built bundle also accepts HEIC and HEIF still-photo bytes directly. Read the selected file with `new Uint8Array(await file.arrayBuffer())` and pass it to `resize` as shown above. The same input limits apply, so a 48-megapixel iPhone photo requires the CLI or server.
+Version 0.3.0 and newer also accept HEIC and HEIF still-photo bytes directly. Read the selected file with `new Uint8Array(await file.arrayBuffer())` and pass it to `resize` as shown above. For larger images such as 48-megapixel iPhone photos, use the CLI, the server, or the live demo's fallback decoder.
 
-To retrieve source metadata, use `vixel img info` or call the server's `/info` endpoint. [CLI metadata](https://github.com/TonPC64/vixel/blob/main/docs/cli.md#inspect-an-image) · [Server metadata](https://github.com/TonPC64/vixel/blob/main/docs/server.md#inspect-image-metadata)
+## Read source dimensions
+
+Version 0.3.0 and newer export `image_dimensions(input)`. It reads the header and returns a `Uint32Array` containing the displayed width and height, including image orientation. It accepts the same input formats and 32 MiB file limit as `resize` and can inspect larger resolutions because it does not decode pixels.
+
+```js
+import init, { image_dimensions } from "./vixel-web/vixel.js";
+
+await init();
+const input = new Uint8Array(await file.arrayBuffer());
+const [width, height] = image_dimensions(input);
+```
+
+For additional source metadata, use `vixel img info` or call the server's `/info` endpoint. [CLI metadata](https://github.com/TonPC64/vixel/blob/main/docs/cli.md#inspect-an-image) · [Server metadata](https://github.com/TonPC64/vixel/blob/main/docs/server.md#inspect-image-metadata)
 
 ## Publish the npm package
 
-For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.2.0`, run the following command.
+For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.3.0`, run the following command.
 
 ```sh
-npm publish ./target/tonpc64-vixel-wasm-0.2.0.tgz --access public
+npm publish ./target/tonpc64-vixel-wasm-0.3.0.tgz --access public
 ```
 
 In the npm package settings, add a GitHub Actions trusted publisher for owner `TonPC64`, repository `vixel`, and workflow `release.yml`. Allow `npm publish` and leave the environment field empty. Subsequent GitHub releases publish the matching version to npm. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
