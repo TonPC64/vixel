@@ -1,5 +1,30 @@
 # Browser image-processing benchmark
 
+## GitHub Actions results
+
+On a four-vCPU Intel Xeon Platinum 8573C runner, Vixel had 25–38% lower median latency than native Canvas across all 12 comparisons. The optimized build and published Vixel 0.4.0 produced byte-identical outputs. Their median times differed by at most 2.5%, with overlapping ranges in every comparison. [GitHub Actions run](https://github.com/TonPC64/vixel/actions/runs/46824384633) · [Raw timings and output sizes](https://github.com/TonPC64/vixel/actions/runs/46824384633/artifacts/15577826452)
+
+Each cell is the median of 15 warmed samples in milliseconds. Canvas and Vixel use different resize filters and encode different output bytes. Linux WebKit supported lossy WebP in this run.
+
+| Browser | Input and output | Optimized Vixel | Vixel 0.4.0 | Canvas |
+| --- | --- | ---: | ---: | ---: |
+| Chromium | 1080p → JPEG | 21.1 | 20.9 | 28.5 |
+| Chromium | 1080p → lossy WebP | 31.9 | 32.1 | 50.7 |
+| Chromium | 12 MP → JPEG | 100.7 | 101.1 | 146.5 |
+| Chromium | 12 MP → lossy WebP | 110.9 | 112.0 | 168.1 |
+| Firefox | 1080p → JPEG | 22.8 | 22.4 | 30.2 |
+| Firefox | 1080p → lossy WebP | 35.6 | 36.3 | 51.7 |
+| Firefox | 12 MP → JPEG | 109.2 | 110.7 | 159.1 |
+| Firefox | 12 MP → lossy WebP | 122.8 | 125.1 | 180.1 |
+| WebKit | 1080p → JPEG | 21.5 | 22.1 | 29.2 |
+| WebKit | 1080p → lossy WebP | 34.1 | 33.6 | 50.1 |
+| WebKit | 12 MP → JPEG | 102.5 | 103.6 | 155.3 |
+| WebKit | 12 MP → lossy WebP | 115.5 | 115.8 | 187.1 |
+
+In the 12 MP lossy WebP workload, decoding and resizing to RGBA took 98–105 ms across the three browsers. Encoding took 14–16 ms.
+
+## macOS release benchmark
+
 In the Vixel 0.4.0 release benchmark on an Apple M3 Pro, Vixel had 3–46% lower median latency than native Canvas across all 10 supported comparisons. The benchmark resizes two JPEG photos, 1080p and 12 MP, to fit 600 × 400 and encodes them to JPEG or lossy WebP. The tested WebKit build lacked native lossy WebP encoding.
 
 Firefox at 1080p → JPEG was the closest comparison at 13.62 ms for Vixel and 14.04 ms for Canvas. The observed ranges overlapped in that case. In the other nine cases, every measured Vixel sample was faster than the fastest Canvas sample.
