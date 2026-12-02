@@ -9,7 +9,7 @@
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/resize": "2.1.1",
     "@jsquash/webp": "1.5.0",
-    "@tonpc64/vixel-wasm": "0.3.0",
+    "@tonpc64/vixel-wasm": "0.4.0",
     "pica": "10.0.3",
     "playwright-core": "1.65.1",
     "vite": "8.4.1"

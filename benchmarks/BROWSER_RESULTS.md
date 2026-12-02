@@ -1,10 +1,10 @@
 # Browser image-processing benchmark
 
-Vixel had 3–46% lower median latency than native Canvas across all 10 supported comparisons on an Apple M3 Pro. The benchmark resizes two JPEG photos, 1080p and 12 MP, to fit 600 × 400 and encodes them to JPEG or lossy WebP. The tested WebKit build lacked native lossy WebP encoding.
+In the Vixel 0.4.0 release benchmark on an Apple M3 Pro, Vixel had 3–46% lower median latency than native Canvas across all 10 supported comparisons. The benchmark resizes two JPEG photos, 1080p and 12 MP, to fit 600 × 400 and encodes them to JPEG or lossy WebP. The tested WebKit build lacked native lossy WebP encoding.
 
 Firefox at 1080p → JPEG was the closest comparison at 13.62 ms for Vixel and 14.04 ms for Canvas. The observed ranges overlapped in that case. In the other nine cases, every measured Vixel sample was faster than the fastest Canvas sample.
 
-Against published Vixel 0.3.0, the current build reduced median latency by 25–62% across the 12 browser and workload combinations.
+Against published Vixel 0.3.0, the 0.4.0 build reduced median latency by 25–62% across the 12 browser and workload combinations.
 
 ## Results
 
@@ -77,7 +77,7 @@ At quality 80, method 2 increased output size by 3.1% on the 1080p photo and 2.0
 
 Before the scaled JPEG decode change, five Chrome profile samples for the 12 MP photo put median WebP encode time at 20.3 ms with method 4 and 10.0 ms with method 2. Decode and resize, including the WASM RGBA handoff, took 68.3 and 68.5 ms, respectively.
 
-## Pipelines
+## Pipelines in the release benchmark
 
 - **Vixel** builds the current source with WASM SIMD. It uses scaled JPEG decoding followed by Lanczos3. It uses Vixel's JPEG encoder for JPEG and passes resized RGBA directly to jSquash WebP with encoder method 2 for lossy WebP. [WASM API](../docs/wasm.md#resize-pixels-for-another-encoder)
 - **Vixel 0.3.0** uses the published npm bundle. Its lossy WebP pipeline encodes an intermediate PNG, reads its pixels through Canvas, and calls jSquash WebP with encoder method 4, the setting used by the original demo. [npm package](https://www.npmjs.com/package/@tonpc64/vixel-wasm)
@@ -102,6 +102,8 @@ npm run --prefix benchmarks/browser bench
 
 To run a single engine, append `-- chrome`, `-- firefox`, or `-- webkit` to the final command. The runner caches the two public JPEGs in `benchmarks/fixtures/` and writes individual timings, stage timings, and input hashes to `benchmarks/results/browser-<engine>.json`.
 
+The current runner uses published Vixel 0.4.0 as its baseline. Both Vixel builds use the same JPEG quality and lossy WebP pipeline. The runner reports whether their outputs match byte for byte. The [WASM Browser Benchmark workflow](../.github/workflows/wasm-startup.yml) runs this comparison on GitHub-hosted Linux with Playwright Chromium, Firefox, and WebKit. It uploads the per-engine timings as `wasm-processing-results`.
+
 | Input | Bytes | SHA-256 |
 | --- | ---: | --- |
 | [1920 × 1080 JPEG](https://picsum.photos/id/1025/1920/1080.jpg) | 291,266 | `717c665889a6b3dffc0c1fc5ed2e49d9920d08ec6a5b31fcd9a96d3d06898b1a` |
@@ -109,4 +111,4 @@ To run a single engine, append `-- chrome`, `-- firefox`, or `-- webkit` to the 
 
 ## WASM cold startup
 
-The [WASM Startup Benchmark workflow](../.github/workflows/wasm-startup.yml) compares the current bundle with `@tonpc64/vixel-wasm@0.4.0` on one GitHub-hosted Linux runner. It times JavaScript module import through WASM initialization in a fresh browser context, with gzip over loopback and with transfer paced at 20 Mbps. The run summary reports median and range for each browser and transfer condition. The `wasm-startup-results` artifact contains all samples and bundle sizes.
+The same workflow compares cold startup with `@tonpc64/vixel-wasm@0.4.0` on the same runner. It times JavaScript module import through WASM initialization in a fresh browser context, with gzip over loopback and with transfer paced at 20 Mbps. The run summary reports median and range for each browser and transfer condition. The `wasm-startup-results` artifact contains all samples and bundle sizes.

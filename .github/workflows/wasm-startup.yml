@@ -1,4 +1,4 @@
-name: WASM Startup Benchmark
+name: WASM Browser Benchmark
 
 on:
   workflow_dispatch:
@@ -48,6 +48,13 @@ jobs:
         run: |
           npm ci --prefix benchmarks/browser
           node benchmarks/browser/node_modules/playwright-core/cli.js install --with-deps chromium firefox webkit
+      - name: Compare warm image processing
+        run: npm run --prefix benchmarks/browser bench -- chromium firefox webkit
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm-processing-results
+          path: benchmarks/results/browser-*.json
+          if-no-files-found: error
       - name: Compare cold startup
         shell: bash
         run: |

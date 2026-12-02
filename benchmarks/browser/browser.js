@@ -1,4 +1,4 @@
-import initPublished, { resize as publishedResize } from "@tonpc64/vixel-wasm";
+import initPublished, { resize as publishedResize, resize_rgba as publishedResizeRgba } from "@tonpc64/vixel-wasm";
 import initVixel, { image_dimensions, resize, resize_rgba } from "../../target/vixel-web/vixel.js";
 import vixelUrl from "../../target/vixel-web/vixel_bg.wasm?url";
 import decodeJpeg, { init as initJpegDecoder } from "@jsquash/jpeg/decode.js";
@@ -15,32 +15,22 @@ const sources = new Map();
 const quality = { jpeg: 82, webp: 80 };
 let bitmapResize;
 
+async function renderVixel(input, format, stage, resizeJpeg, resizeRgba) {
+  const bytes = new Uint8Array(input);
+  if (format === "jpeg") return resizeJpeg(bytes, 600, 400, "jpeg", quality.jpeg);
+  const pixels = resizeRgba(bytes, 600, 400);
+  const { width, height } = pixels;
+  const data = pixels.into_data();
+  stage("Decode and resize to RGBA");
+  return encodeLossyWebp({ width, height, data }, quality.webp);
+}
+
 const methods = {
-  async Vixel(input, format, stage) {
-    if (format === "jpeg") {
-      return resize(new Uint8Array(input), 600, 400, "jpeg", quality.jpeg);
-    }
-    const pixels = resize_rgba(new Uint8Array(input), 600, 400);
-    const { width, height } = pixels;
-    const data = pixels.into_data();
-    stage("Decode and resize to RGBA");
-    return encodeLossyWebp({ width, height, data }, quality.webp);
+  Vixel(input, format, stage) {
+    return renderVixel(input, format, stage, resize, resize_rgba);
   },
-  async "Vixel 0.3.0"(input, format, stage) {
-    if (format === "jpeg") {
-      return publishedResize(new Uint8Array(input), 600, 400, "jpeg", quality.jpeg);
-    }
-    const png = publishedResize(new Uint8Array(input), 600, 400, "png");
-    stage("Decode, resize, encode PNG");
-    const bitmap = await createImageBitmap(new Blob([png], { type: "image/png" }));
-    try {
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext("2d");
-      context.drawImage(bitmap, 0, 0);
-      return await encodeLossyWebp(context.getImageData(0, 0, bitmap.width, bitmap.height), quality.webp, 4);
-    } finally {
-      bitmap.close();
-    }
+  "Vixel 0.4.0"(input, format, stage) {
+    return renderVixel(input, format, stage, publishedResize, publishedResizeRgba);
   },
   async jSquash(input, format, stage, { width, height }) {
     const pixels = await decodeJpeg(input);
@@ -155,5 +145,8 @@ window.measure = async ({ method, id, format, profile = false }) => {
   } finally {
     decoded.close();
   }
-  return { elapsed, bytes: blob.size, stages };
+  const digest = method.startsWith("Vixel")
+    ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", output)), (byte) => byte.toString(16).padStart(2, "0")).join("")
+    : undefined;
+  return { elapsed, bytes: blob.size, digest, stages };
 };
