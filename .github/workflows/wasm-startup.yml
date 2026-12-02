@@ -1,0 +1,61 @@
+name: WASM Startup Benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'bench/**']
+    paths:
+      - '.github/workflows/wasm-startup.yml'
+      - 'benchmarks/browser/**'
+      - 'src/**'
+      - 'Cargo.*'
+      - 'Makefile'
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASELINE: '@tonpc64/vixel-wasm@0.4.0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Read locked wasm-bindgen version
+        id: bindgen
+        run: echo "version=$(cargo pkgid --locked wasm-bindgen | sed 's/.*@//')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - name: Prepare baseline and candidate bundles
+        run: |
+          make wasm
+          node tests/wasm_smoke.mjs
+          mkdir -p target/startup-baseline
+          archive=$(npm pack "$BASELINE" --pack-destination target)
+          tar -xzf "target/$archive" -C target/startup-baseline --strip-components=1
+      - name: Install browser engines
+        run: |
+          npm ci --prefix benchmarks/browser
+          node benchmarks/browser/node_modules/playwright-core/cli.js install --with-deps chromium firefox webkit
+      - name: Compare cold startup
+        shell: bash
+        run: |
+          echo "Baseline npm package: \`$BASELINE\`. Candidate commit: \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          node benchmarks/browser/cold-start.mjs target/startup-baseline target/vixel-web | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm-startup-results
+          path: target/wasm-startup.json
+          if-no-files-found: error

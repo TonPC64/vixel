@@ -9,10 +9,11 @@ release:
 	cargo build --release
 
 wasm:
-	CARGO_PROFILE_RELEASE_STRIP=none cargo rustc --locked --release --lib \
+	CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_STRIP=none cargo rustc --locked --release --lib \
 		--target wasm32-unknown-unknown --crate-type cdylib \
 		--config 'target.wasm32-unknown-unknown.rustflags=["-C", "target-feature=+simd128"]'
-	wasm-bindgen --target web --out-dir target/vixel-web target/wasm32-unknown-unknown/release/vixel.wasm
+	wasm-bindgen --target web --remove-name-section --out-dir target/vixel-web \
+		target/wasm32-unknown-unknown/release/vixel.wasm
 
 wasm-npm: wasm
 	mkdir -p target/vixel-npm

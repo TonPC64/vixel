@@ -106,3 +106,7 @@ To run a single engine, append `-- chrome`, `-- firefox`, or `-- webkit` to the 
 | --- | ---: | --- |
 | [1920 × 1080 JPEG](https://picsum.photos/id/1025/1920/1080.jpg) | 291,266 | `717c665889a6b3dffc0c1fc5ed2e49d9920d08ec6a5b31fcd9a96d3d06898b1a` |
 | [4000 × 3000 JPEG](https://picsum.photos/id/1015/4000/3000.jpg) | 1,690,868 | `1c7daf6a66122a625d0a038db3f253039c30da5c6aee22c7993c2bdac5a77fcc` |
+
+## WASM cold startup
+
+The [WASM Startup Benchmark workflow](../.github/workflows/wasm-startup.yml) compares the current bundle with `@tonpc64/vixel-wasm@0.4.0` on one GitHub-hosted Linux runner. It times JavaScript module import through WASM initialization in a fresh browser context, with gzip over loopback and with transfer paced at 20 Mbps. The run summary reports median and range for each browser and transfer condition. The `wasm-startup-results` artifact contains all samples and bundle sizes.
