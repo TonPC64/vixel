@@ -18,12 +18,14 @@ Open the local URL printed by Vite. You only need Node.js and a modern browser t
 
 ## Resize an image
 
-1. Open the demo to see a resized sample photo.
-2. Choose a JPEG, PNG, or WebP file under **Image**.
-3. Enter the maximum width and height in pixels, choose an output format, and click **Resize image**. Vixel preserves the aspect ratio and leaves smaller images at their original dimensions.
-4. Compare the dimensions and file sizes, then click **Download image**.
+1. Open the demo to see the sample resized to 600 × 400 and encoded as lossy WebP at quality 80.
+2. Choose a JPEG, PNG, WebP, GIF, HEIC, or HEIF file under **Image**. The demo accepts iPhone High Efficiency photos and PNG screenshots.
+3. Enter your maximum width and height, choose an output format, and click **Resize image**. Try WebP quality 50 and 90 to compare the results. Vixel preserves the aspect ratio and leaves smaller images at their original dimensions.
+4. Compare the output dimensions, file size, format, size change, and processing time, then click **Download image**. The size change compares the download with the original file.
 
-Width and height bounds range from 1 to 8192 pixels. Inputs are limited to 32 MiB, 24 megapixels, and 8192 pixels per side. Animated inputs produce a still image. The **Resized in** time measures the WASM resize and encode call. For a smaller file, try JPEG output or lower the dimensions.
+Width and height bounds range from 1 to 8192 pixels. The file limit is 32 MiB. Vixel accepts up to 24 megapixels and 8192 pixels per side. Processing time includes the work in the browser worker, including any codec loaded on first use. Animated inputs produce a still image.
+
+The demo decodes HEVC-based HEIC and HEIF photos locally, applies their orientation, and prepares a high-quality JPEG within 4800 × 4800 pixels for Vixel. HEIC and HEIF output resolution is capped by that intermediate image. For an Apple ProRAW `.dng` or a Live Photo video, export a still JPEG from Photos first.
 
 ## Build and deploy
 
@@ -37,6 +39,10 @@ The production build is in `dist/`. Serve that directory over HTTP or HTTPS with
 ## Use Vixel in another app
 
 The example initializes the published package and calls `resize` inside a worker. Vite resolves the WASM file via a `?url` import. [Worker source](resize-worker.js) · [WASM API guide](../../docs/wasm.md)
+
+The demo uses jSquash for lossy WebP encoding after resizing with Vixel. It uses `heic-converter` to open HEIC and HEIF files before passing them to Vixel. Both codecs load on demand. [jSquash source and license](https://github.com/jamsinclair/jSquash) · [HEIC decoder source and instructions](https://github.com/keeratita/heic-converter/tree/v0.6.2)
+
+The HEIC decoder includes libheif 1.23.7 and libde265 1.1.3 under the LGPL. To replace the decoder, rebuild `heic-converter` from source, install the rebuilt package in this example, and run `npm run build`. [Decoder build and source versions](https://github.com/keeratita/heic-converter/blob/v0.6.2/WASM_DEPENDENCIES.md) · [Codec licenses](public/codec-licenses.txt)
 
 The example code is MIT-licensed. [Repository license](../../LICENSE)
 

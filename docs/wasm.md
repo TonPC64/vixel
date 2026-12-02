@@ -19,7 +19,7 @@ await init();
 const output = resize(input, 800, 600, "webp");
 ```
 
-The Vite example uses the npm package in a Web Worker and previews the original and resized images. [Live demo](https://tonpc64.github.io/vixel/) · [Run the example locally](../examples/wasm-web/)
+The Vite example uses the npm package in a Web Worker and previews the original and resized images. It loads additional browser codecs for lossy WebP output and iPhone HEIC or HEIF input. [Live demo](https://tonpc64.github.io/vixel/) · [Run the example locally](../examples/wasm-web/)
 
 ## Get the browser bundle
 
