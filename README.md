@@ -16,17 +16,38 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 ## Usage guides
 
+Vixel 0.3.0 adds HEIC and HEIF still-photo input for the server, CLI, and browser, including photos from iPhones. You can inspect source dimensions and convert photos to formats such as JPEG or WebP.
+
 ### HTTP server
 
-Run `vixel-server` or the Docker image to transform images over HTTP, inspect metadata, and serve signed proxy URLs. [Server guide](https://tonpc64.github.io/vixel/docs/server.html)
+Run `vixel-server` or the Docker image to transform images over HTTP, chain operations, and serve signed proxy URLs. The Docker `latest` tag uses Alpine 3.24. With the server running on port 8080, send a photo to `/info` to read its metadata as JSON.
+
+```sh
+curl -fsS --data-binary @photo.heic http://localhost:8080/info
+```
+
+[Server installation and usage](https://tonpc64.github.io/vixel/docs/server.html)
 
 ### Local CLI
 
-Use `vixel img` to resize, convert, filter, and inspect local image files. [CLI guide](https://tonpc64.github.io/vixel/docs/cli.html)
+Use `vixel img info` to read local image metadata as JSON and `vixel img process` to resize, crop, convert, or apply filters. The native release includes both `vixel` and `vixel-server`.
+
+```sh
+vixel img info photo.heic
+vixel img process photo.heic -o thumbnail.webp --width 800 --height 600 --fit contain
+```
+
+[CLI installation and usage](https://tonpc64.github.io/vixel/docs/cli.html)
 
 ### WebAssembly in the browser
 
-Import the WASM bundle to resize and convert images in a browser. [WASM guide](https://tonpc64.github.io/vixel/docs/wasm.html) · [Live demo](https://tonpc64.github.io/vixel/) · [Example source](examples/wasm-web/)
+Install the WASM package to resize and convert images in the browser. Call `image_dimensions(input)` with the image bytes to get the displayed width and height without decoding pixels.
+
+```sh
+npm install @tonpc64/vixel-wasm
+```
+
+The live demo processes images locally. It previews photos on selection, shows the original dimensions and file size, and reports the dimensions and size of the downloadable output. It also offers lossy WebP through a separate encoder. [Live demo](https://tonpc64.github.io/vixel/) · [WASM installation and usage](https://tonpc64.github.io/vixel/docs/wasm.html) · [Example source](examples/wasm-web/)
 
 ---
 
