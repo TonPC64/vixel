@@ -16,7 +16,9 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 ## Usage guides
 
-Vixel 0.3.0 adds HEIC and HEIF still-photo input for the server, CLI, and browser, including photos from iPhones. You can inspect source dimensions and convert photos to formats such as JPEG or WebP.
+Vixel 0.4.0 speeds up browser thumbnails with scaled JPEG decoding and adds an RGBA output for use with other encoders. The server, CLI, and browser accept HEIC and HEIF still photos, including photos from iPhones. You can inspect source dimensions and convert photos to formats such as JPEG or WebP.
+
+The server and CLI report format, color space, channels, alpha, and orientation alongside dimensions. The server can chain HTTP transforms. The CLI applies its transform flags to local files in a fixed order. The WASM package exposes aspect-ratio-preserving resize and conversion, plus a header reader for displayed dimensions.
 
 ### HTTP server
 
@@ -64,6 +66,8 @@ This Linux `x86_64` shootout used 4-vCPU containers and camera JPEGs from `picsu
 - **128 MiB burst.** Vixel completed **118 requests with zero errors** at concurrency 16. All four peers were OOM-killed before completing a request.
 
 See the measured image digest, methodology, and full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+
+On two JPEG thumbnail workloads, the current WASM build had 3–46% lower median latency than native Canvas across 10 supported JPEG and lossy WebP comparisons in Chrome, Playwright Firefox, and Playwright WebKit. [Browser results and reproduction commands](benchmarks/BROWSER_RESULTS.md)
 
 ---
 

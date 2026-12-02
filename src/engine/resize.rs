@@ -3,7 +3,7 @@ use crate::engine::ops::{FitMode, Gravity};
 use crate::engine::smartcrop::find_smart_crop;
 use crate::error::AppError;
 use fast_image_resize::images::{Image, ImageRef};
-use fast_image_resize::{FilterType, MulDiv, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 
 pub fn execute_resize(
     src: PixelBuffer,
@@ -39,48 +39,36 @@ pub fn execute_resize(
 
     let mut dst_buf = PixelBuffer::allocate(dst_w, dst_h, src.layout);
 
-    let mut options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+    let mut options = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3))
+        .use_alpha(true);
     if let Some((left, top, cw, ch)) = crop_box {
         options = options.crop(left, top, cw, ch);
     }
 
-    let mut resizer = Resizer::new();
-
-    if src.layout.has_alpha() {
-        // Premultiply alpha before SIMD Lanczos3 to prevent dark edge fringes on transparent PNG/WebP
-        let mut src_owned = src;
-        let mut src_img = Image::from_slice_u8(sw, sh, &mut src_owned.data, pixel_type)
-            .map_err(|e| AppError::Processing(format!("src image view error: {e}")))?;
-        let mul_div = MulDiv::default();
-        mul_div
-            .multiply_alpha_inplace(&mut src_img)
-            .map_err(|e| AppError::Processing(format!("alpha premultiply error: {e}")))?;
-
-        let mut dst_img = Image::from_slice_u8(dst_w, dst_h, &mut dst_buf.data, pixel_type)
-            .map_err(|e| AppError::Processing(format!("dst image view error: {e}")))?;
-
-        resizer
-            .resize(&src_img, &mut dst_img, &options)
-            .map_err(|e| AppError::Processing(format!("SIMD resize error: {e}")))?;
-
-        mul_div
-            .divide_alpha_inplace(&mut dst_img)
-            .map_err(|e| AppError::Processing(format!("alpha unpremultiply error: {e}")))?;
-    } else {
-        let src_view = ImageRef::new(sw, sh, &src.data, pixel_type)
-            .map_err(|e| AppError::Processing(format!("src image ref error: {e}")))?;
-        let mut dst_img = Image::from_slice_u8(dst_w, dst_h, &mut dst_buf.data, pixel_type)
-            .map_err(|e| AppError::Processing(format!("dst image view error: {e}")))?;
-
-        resizer
-            .resize(&src_view, &mut dst_img, &options)
-            .map_err(|e| AppError::Processing(format!("SIMD resize error: {e}")))?;
-    }
+    let src_view = ImageRef::new(sw, sh, &src.data, pixel_type)
+        .map_err(|e| AppError::Processing(format!("src image ref error: {e}")))?;
+    let mut dst_img = Image::from_slice_u8(dst_w, dst_h, &mut dst_buf.data, pixel_type)
+        .map_err(|e| AppError::Processing(format!("dst image view error: {e}")))?;
+    Resizer::new()
+        .resize(&src_view, &mut dst_img, &options)
+        .map_err(|e| AppError::Processing(format!("SIMD resize error: {e}")))?;
 
     Ok(dst_buf)
 }
 
 type CropBox = (f64, f64, f64, f64);
+
+pub(crate) fn contain_dimensions(sw: u32, sh: u32, tw: u32, th: u32, enlarge: bool) -> (u32, u32) {
+    let scale_w = f64::from(tw) / f64::from(sw);
+    let scale_h = f64::from(th) / f64::from(sh);
+    let scale = scale_w.min(scale_h);
+    let scale = if enlarge { scale } else { scale.min(1.0) };
+    (
+        ((f64::from(sw) * scale).round() as u32).max(1),
+        ((f64::from(sh) * scale).round() as u32).max(1),
+    )
+}
 
 #[allow(clippy::too_many_arguments)]
 fn compute_geometry(
@@ -124,14 +112,7 @@ fn compute_geometry(
         }
         (Some(mut tw), Some(mut th)) => match fit {
             FitMode::Contain => {
-                let scale_w = tw as f64 / sw as f64;
-                let scale_h = th as f64 / sh as f64;
-                let mut r = scale_w.min(scale_h);
-                if !enlarge && r > 1.0 {
-                    r = 1.0;
-                }
-                let out_w = ((sw as f64 * r).round() as u32).max(1);
-                let out_h = ((sh as f64 * r).round() as u32).max(1);
+                let (out_w, out_h) = contain_dimensions(sw, sh, tw, th, enlarge);
                 (out_w, out_h, None)
             }
             FitMode::Exact => {
@@ -171,5 +152,32 @@ fn compute_geometry(
                 (tw, th, Some(crop))
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resize_premultiplies_alpha_once() {
+        let src = PixelBuffer::new(
+            2,
+            1,
+            ChannelLayout::Rgba8,
+            vec![200, 0, 0, 128, 0, 0, 255, 0],
+        );
+        let resized = execute_resize(
+            src,
+            Some(1),
+            Some(1),
+            None,
+            FitMode::Exact,
+            Gravity::Center,
+            false,
+        )
+        .unwrap();
+        assert!((197..=201).contains(&resized.data[0]), "{:?}", resized.data);
+        assert_eq!(&resized.data[1..], &[0, 0, 64]);
     }
 }

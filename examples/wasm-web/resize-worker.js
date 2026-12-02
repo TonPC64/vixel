@@ -1,4 +1,4 @@
-import init, { image_dimensions, resize } from "../../target/vixel-web/vixel.js";
+import init, { image_dimensions, resize, resize_rgba } from "../../target/vixel-web/vixel.js";
 import wasmUrl from "../../target/vixel-web/vixel_bg.wasm?url";
 
 let ready;
@@ -22,20 +22,21 @@ self.addEventListener("message", async ({ data: { source, width, height, format,
       }
     }
     const lossy = format === "webp-lossy";
-    const resizeFormat = lossy ? "png" : format;
+    const transform = (bytes) => lossy ? resize_rgba(bytes, width, height) : resize(bytes, width, height, format);
     let output;
     try {
-      output = resize(input, width, height, resizeFormat);
+      output = transform(input);
     } catch (error) {
       if (!isHeif(input) || !/max_src_dimension|max_src_pixels|unsupported image format/.test(error.message)) throw error;
       const { prepareHeif } = await import("./heif.js");
       const jpeg = await prepareHeif(input);
-      output = resize(new Uint8Array(await jpeg.arrayBuffer()), width, height, resizeFormat);
+      output = transform(new Uint8Array(await jpeg.arrayBuffer()));
     }
 
     if (lossy) {
       const { encodeLossyWebp } = await import("./lossy-webp.js");
-      output = await encodeLossyWebp(output, quality);
+      const { width, height } = output;
+      output = await encodeLossyWebp({ width, height, data: output.into_data() }, quality);
     }
 
     const codec = lossy ? "webp" : format;

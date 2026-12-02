@@ -10,15 +10,16 @@ pub mod watermark;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::config::AppConfig;
-use crate::engine::decode::{ImageMetadata, decode_pixels};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::engine::decode::{InputFormat, sniff_header};
+use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels, sniff_header};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::engine::encode::encode_buffer;
+use crate::engine::ops::ResolvedFormat;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::engine::ops::OutputFormat;
-use crate::engine::ops::{Operation, ResolvedFormat, TransformRequest};
+use crate::engine::ops::{Operation, OutputFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::error::AppError;
 use bytes::Bytes;
 #[cfg(not(target_arch = "wasm32"))]
@@ -213,6 +214,7 @@ impl ImageEngine {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn run_pipeline_sync(
     src_bytes: &[u8],
     meta: &ImageMetadata,

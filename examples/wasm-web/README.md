@@ -41,7 +41,7 @@ The production build is in `dist/`. Serve that directory over HTTP or HTTPS with
 
 The example initializes the source-built bundle and calls `resize` inside a worker. Vite resolves the WASM file via a `?url` import. For your own app, you can install `@tonpc64/vixel-wasm` or build the bundle from source. [Worker source](resize-worker.js) · [WASM API guide](../../docs/wasm.md)
 
-The demo loads jSquash on demand for lossy WebP encoding after resizing with Vixel. It loads `heic-converter` when a HEIC or HEIF photo needs the fallback decoder. [jSquash source and license](https://github.com/jamsinclair/jSquash) · [HEIC decoder source and instructions](https://github.com/keeratita/heic-converter/tree/v0.6.2)
+For lossy WebP, the demo calls `resize_rgba` and passes the resized pixels directly to jSquash, which it loads on demand. The encoder uses method 2 to reduce processing time. It loads `heic-converter` when a HEIC or HEIF photo needs the fallback decoder. [Browser benchmark](../../benchmarks/BROWSER_RESULTS.md) · [jSquash source and license](https://github.com/jamsinclair/jSquash) · [HEIC decoder source and instructions](https://github.com/keeratita/heic-converter/tree/v0.6.2)
 
 The HEIC decoder includes libheif 1.23.7 and libde265 1.1.3 under the LGPL. To replace the decoder, rebuild `heic-converter` from source, install the rebuilt package in this example, and run `npm run build`. [Decoder build and source versions](https://github.com/keeratita/heic-converter/blob/v0.6.2/WASM_DEPENDENCIES.md) · [Codec licenses](public/codec-licenses.txt)
 

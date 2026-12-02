@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import init, { image_dimensions, resize } from "../target/vixel-web/vixel.js";
+import init, { image_dimensions, resize, resize_rgba } from "../target/vixel-web/vixel.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url));
 await init({ module_or_path: await read("../target/vixel-web/vixel_bg.wasm") });
@@ -22,6 +22,22 @@ assert.throws(() => resize(input, 0, 240, "webp"), /resize bounds/);
 assert.throws(() => resize(input, 320, 240, "jpeg", 256), /quality/);
 assert.throws(() => resize(input, 320, 240, "avif"), /choose jpeg/);
 assert.throws(() => resize(new Uint8Array(), 320, 240, "webp"), /image header/);
+
+const rgba = resize_rgba(input, 320, 240);
+assert.deepEqual([rgba.width, rgba.height], [320, 179]);
+const data = rgba.into_data();
+assert.equal(data.length, 320 * 179 * 4);
+assert.equal(data[3], 255);
+const oddJpeg = resize(input, 601, 601, "jpeg");
+assert.deepEqual([...image_dimensions(oddJpeg)], [601, 335]);
+const oddThumbnail = resize_rgba(oddJpeg, 96, 96);
+assert.deepEqual([oddThumbnail.width, oddThumbnail.height], [96, 54]);
+oddThumbnail.free();
+
+// A 1 × 1 unpremultiplied RGBA PNG.
+const transparent = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQUNJoAAABewDbWmeGQgAAAABJRU5ErkJggg==", "base64");
+assert.deepEqual([...resize_rgba(transparent, 1, 1).into_data()], [16, 34, 40, 128]);
+assert.throws(() => resize_rgba(input, 0, 240), /resize bounds/);
 
 const heic = await read("./fixtures/rotated-grid.heic");
 assert.deepEqual([...image_dimensions(heic)], [192, 320]);

@@ -4,8 +4,9 @@ use crate::error::AppError;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 use libjpeg_turbo_rs::{DecodeLimits, ScalingFactor};
 use serde::Serialize;
-use std::io::Cursor;
+use std::io::{Cursor, ErrorKind};
 use zune_core::options::DecoderOptions;
+use zune_jpeg::errors::DecodeErrors;
 
 // RGBA output, decoded planes, and working space for container transforms.
 pub(super) const HEIF_DECODE_BYTES_PER_PIXEL: u64 = 10;
@@ -333,12 +334,22 @@ fn try_decode_progressive_jpeg(
     let mut decoder = libjpeg_turbo_rs::Decoder::new_with_limits(bytes, limits).ok()?;
     decoder.set_output_format(libjpeg_turbo_rs::PixelFormat::Rgb);
     if let Some((req_w, req_h)) = hint {
-        // Match jpeg-decoder's smallest IDCT scale that satisfies either axis.
-        for denominator in [8, 4, 2] {
-            let scale = ScalingFactor::try_new(1, denominator).ok()?;
-            if scale.scale_dim(meta.width as usize) >= usize::from(req_w.max(1))
-                || scale.scale_dim(meta.height as usize) >= usize::from(req_h.max(1))
-            {
+        let factors: &[(u32, u32)] = if cfg!(target_arch = "wasm32") {
+            &[(1, 8), (1, 4), (3, 8), (1, 2)]
+        } else {
+            &[(1, 8), (1, 4), (1, 2)]
+        };
+        for &(numerator, denominator) in factors {
+            let scale = ScalingFactor::try_new(numerator, denominator).ok()?;
+            let width_fits = scale.scale_dim(meta.width as usize) >= usize::from(req_w.max(1));
+            let height_fits = scale.scale_dim(meta.height as usize) >= usize::from(req_h.max(1));
+            let fits = if cfg!(target_arch = "wasm32") {
+                width_fits && height_fits
+            } else {
+                // Match jpeg-decoder's scale selection used by the native planner.
+                width_fits || height_fits
+            };
+            if fits {
                 decoder.set_scale(scale);
                 break;
             }
@@ -358,20 +369,32 @@ fn decode_jpeg_scaled_idct(
     req_w: u16,
     req_h: u16,
 ) -> Result<PixelBuffer, AppError> {
-    let (scaled_w, scaled_h) = decoder
-        .scale(req_w.max(1), req_h.max(1))
-        .map_err(|e| AppError::Processing(format!("jpeg IDCT scale error: {e}")))?;
+    let req_w = req_w.max(1);
+    let req_h = req_h.max(1);
+    let scale_error = |e| AppError::Processing(format!("jpeg IDCT scale error: {e}"));
+    let (scaled_w, scaled_h) = decoder.scale(req_w, req_h).map_err(scale_error)?;
+    if cfg!(target_arch = "wasm32") {
+        // jpeg-decoder accepts a match on either axis. Require the missing axis too.
+        if scaled_w < req_w {
+            decoder.scale(req_w, u16::MAX).map_err(scale_error)?;
+        } else if scaled_h < req_h {
+            decoder.scale(u16::MAX, req_h).map_err(scale_error)?;
+        }
+    }
 
-    let pixels = decoder
-        .decode()
-        .map_err(|e| AppError::Processing(format!("jpeg IDCT decode error: {e}")))?;
+    let pixels = decoder.decode().map_err(|e| match e {
+        jpeg_decoder::Error::Io(ref io) if io.kind() == ErrorKind::UnexpectedEof => {
+            incomplete_jpeg()
+        }
+        _ => AppError::Processing(format!("jpeg IDCT decode error: {e}")),
+    })?;
 
     let info = decoder
         .info()
         .ok_or_else(|| AppError::Processing("missing jpeg info".to_string()))?;
 
-    let w = scaled_w as u32;
-    let h = scaled_h as u32;
+    let w = u32::from(info.width);
+    let h = u32::from(info.height);
 
     match info.pixel_format {
         jpeg_decoder::PixelFormat::L8 => Ok(PixelBuffer::new(w, h, ChannelLayout::L8, pixels)),
@@ -414,9 +437,10 @@ fn decode_jpeg_simd(bytes: &[u8], is_luma: bool) -> Result<PixelBuffer, AppError
         .decode_headers()
         .map_err(|e| AppError::Processing(format!("zune-jpeg header error: {e:?}")))?;
 
-    let pixels = decoder
-        .decode()
-        .map_err(|e| AppError::Processing(format!("zune-jpeg decode error: {e:?}")))?;
+    let pixels = decoder.decode().map_err(|e| match e {
+        DecodeErrors::ExhaustedData => incomplete_jpeg(),
+        _ => AppError::Processing(format!("zune-jpeg decode error: {e:?}")),
+    })?;
 
     let (w, h) = decoder
         .dimensions()
@@ -429,6 +453,10 @@ fn decode_jpeg_simd(bytes: &[u8], is_luma: bool) -> Result<PixelBuffer, AppError
     };
 
     Ok(PixelBuffer::new(w as u32, h as u32, layout, pixels))
+}
+
+fn incomplete_jpeg() -> AppError {
+    AppError::Processing("JPEG file is incomplete. Download or export the original again.".into())
 }
 
 fn dynamic_image_to_native_buffer(img: DynamicImage) -> PixelBuffer {
@@ -456,6 +484,38 @@ fn dynamic_image_to_native_buffer(img: DynamicImage) -> PixelBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_incomplete_jpeg_when_pixel_data_is_truncated() {
+        let mut jpeg = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut jpeg, 82);
+        encoder.set_restart_interval(4);
+        encoder
+            .encode(
+                &[128; 256 * 256 * 3],
+                256,
+                256,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .unwrap();
+        let scan = jpeg
+            .windows(2)
+            .position(|marker| marker == b"\xff\xda")
+            .unwrap();
+        let scan_header = u16::from_be_bytes([jpeg[scan + 2], jpeg[scan + 3]]);
+        jpeg.truncate(scan + 2 + usize::from(scan_header) + 64);
+
+        let budget = 1024 * 1024;
+        let meta = sniff_header(&jpeg, 1024, budget).unwrap();
+        assert_eq!((meta.width, meta.height), (256, 256));
+        for hint in [None, Some((32, 32))] {
+            let error = decode_pixels(&jpeg, &meta, hint, budget).err().unwrap();
+            assert!(
+                error.to_string().contains("JPEG file is incomplete"),
+                "{error}"
+            );
+        }
+    }
 
     #[test]
     fn progressive_rgb_preserves_idct_dimensions_and_budget_fallback() {

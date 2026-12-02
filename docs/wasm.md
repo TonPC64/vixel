@@ -37,7 +37,7 @@ cargo install --locked wasm-bindgen-cli --version "$(cargo pkgid --locked wasm-b
 make wasm
 ```
 
-The build writes the bundle to `target/vixel-web/`. Copy that directory alongside your web page.
+The build writes the bundle to `target/vixel-web/`. Copy that directory alongside your web page. This build requires WebAssembly SIMD support.
 
 ## Resize a file in the browser
 
@@ -110,6 +110,22 @@ The module reads JPEG, PNG, WebP, GIF, TIFF, BMP, and ICO. It writes JPEG, PNG, 
 
 Version 0.3.0 and newer also accept HEIC and HEIF still-photo bytes directly. Read the selected file with `new Uint8Array(await file.arrayBuffer())` and pass it to `resize` as shown above. For larger images such as 48-megapixel iPhone photos, use the CLI, the server, or the live demo's fallback decoder.
 
+## Resize pixels for another encoder
+
+Version 0.4.0 and newer export `resize_rgba(input, maxWidth, maxHeight)` with the same fit, orientation, and input limits as `resize`. Use it to pass resized pixels directly to another encoder, as the demo does for lossy WebP. Read the dimensions before calling `into_data()`, which consumes the result and returns a `Uint8Array` of row-major RGBA pixels with straight alpha.
+
+```js
+import init, { resize_rgba } from "./vixel-web/vixel.js";
+
+await init();
+const resized = resize_rgba(input, 800, 600);
+const { width, height } = resized;
+const data = resized.into_data();
+const image = new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width, height);
+```
+
+Call `resized.free()` if you discard the result before consuming it. The demo passes the pixels directly to jSquash. [Worker source](https://github.com/TonPC64/vixel/blob/main/examples/wasm-web/resize-worker.js)
+
 ## Read source dimensions
 
 Version 0.3.0 and newer export `image_dimensions(input)`. It reads the header and returns a `Uint32Array` containing the displayed width and height, including image orientation. It accepts the same input formats and 32 MiB file limit as `resize` and can inspect larger resolutions because it does not decode pixels.
@@ -126,10 +142,10 @@ For additional source metadata, use `vixel img info` or call the server's `/info
 
 ## Publish the npm package
 
-For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.3.0`, run the following command.
+For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.4.0`, run the following command.
 
 ```sh
-npm publish ./target/tonpc64-vixel-wasm-0.3.0.tgz --access public
+npm publish ./target/tonpc64-vixel-wasm-0.4.0.tgz --access public
 ```
 
 In the npm package settings, add a GitHub Actions trusted publisher for owner `TonPC64`, repository `vixel`, and workflow `release.yml`. Allow `npm publish` and leave the environment field empty. Subsequent GitHub releases publish the matching version to npm. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
