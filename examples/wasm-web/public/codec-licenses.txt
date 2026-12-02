@@ -1,7 +1,10 @@
 Vixel browser demo codec notices
 
-@tonpc64/vixel-wasm 0.2.0 (MIT)
+Vixel (MIT)
 https://github.com/TonPC64/vixel
+
+heifer, heifer-hevc-dec, and heifer-isobmff 0.10.2 (MIT OR Apache-2.0)
+https://github.com/HarpeLm/Heifer
 
 @keeratita/heic-converter 0.6.2 (MIT)
 https://github.com/keeratita/heic-converter/tree/v0.6.2
@@ -30,6 +33,7 @@ https://github.com/webmproject/libwebp
 MIT License
 
 Copyright (c) 2026 Chanwit Piromplad
+Copyright (c) 2026 heifer contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

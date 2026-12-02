@@ -155,13 +155,12 @@ impl TieredCache {
             .l1
             .try_get_with(cache_key.clone(), async move {
                 // Check L2 store inside singleflight so concurrent misses don't stampede Redis/S3!
-                if let Some(ref op) = l2_clone {
-                    if let Some(l2_img) =
+                if let Some(ref op) = l2_clone
+                    && let Some(l2_img) =
                         read_l2_entry(op, &l2_prefix, &key_for_loader, &etag_clone).await
-                    {
-                        tracker_clone.store(1, Ordering::Relaxed);
-                        return Ok(l2_img);
-                    }
+                {
+                    tracker_clone.store(1, Ordering::Relaxed);
+                    return Ok(l2_img);
                 }
 
                 tracker_clone.store(2, Ordering::Relaxed);

@@ -10,9 +10,9 @@ pub mod watermark;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::config::AppConfig;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::engine::decode::sniff_header;
 use crate::engine::decode::{ImageMetadata, decode_pixels};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::engine::decode::{InputFormat, sniff_header};
 use crate::engine::encode::encode_buffer;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::ops::OutputFormat;
@@ -128,19 +128,22 @@ impl ImageEngine {
     ) -> Result<TransformOutput, AppError> {
         let start = Instant::now();
         let meta = self.inspect(&src_bytes)?;
-        let target_format =
-            Self::resolve_output_format(req.output_format, preferred_auto_format, meta.format);
+        let target_format = Self::resolve_output_format(
+            req.output_format,
+            preferred_auto_format,
+            meta.format.default_output(),
+        );
 
         // Fast-path passthrough: if zero ops, same format, no forced quality re-encode, and orientation==1
         if req.ops.is_empty()
-            && target_format == meta.format
+            && meta.format == InputFormat::Encodable(target_format)
             && req.quality.is_none()
             && (!req.auto_orient || meta.orientation <= 1)
             && !req.strip_metadata
         {
             return Ok(TransformOutput {
                 bytes: src_bytes,
-                format: meta.format,
+                format: target_format,
                 width: meta.width,
                 height: meta.height,
             });
@@ -200,8 +203,11 @@ impl ImageEngine {
         preferred_auto_format: Option<ResolvedFormat>,
     ) -> Result<TransformOutput, AppError> {
         let meta = self.inspect(src_bytes)?;
-        let target_format =
-            Self::resolve_output_format(req.output_format, preferred_auto_format, meta.format);
+        let target_format = Self::resolve_output_format(
+            req.output_format,
+            preferred_auto_format,
+            meta.format.default_output(),
+        );
         let plan = build_plan(&meta, req, target_format, self.default_quality);
         run_pipeline_sync(src_bytes, &meta, req, &plan, self.pixel_budget_bytes)
     }

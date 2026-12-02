@@ -59,7 +59,6 @@ jobs:
         run: |
           make wasm-npm
           node tests/wasm_smoke.mjs
-          npm publish --dry-run ./target/tonpc64-vixel-wasm-*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: vixel-web

@@ -58,6 +58,18 @@ curl -fsS --data-binary @photo.jpg http://localhost:8080/info
 
 The JSON includes `width`, `height`, `type`, `space`, `hasAlpha`, `channels`, and EXIF `orientation`. The dimensions describe the source before EXIF rotation. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults.
 
+## Convert HEIC and HEIF photos
+
+Source builds accept HEIC and HEIF still photos as input. For these files, `/info` reports the displayed dimensions after container transforms, with `orientation` set to `1`.
+
+```sh
+curl -fsS --data-binary @IMG_1234.HEIC http://localhost:8080/info
+curl -fsS --data-binary @IMG_1234.HEIC \
+  'http://localhost:8080/fit?width=800&height=600&type=webp' -o thumbnail.webp
+```
+
+With `type=auto`, Vixel uses the negotiated output format or falls back to JPEG for HEIC and HEIF inputs.
+
 ## Chain transforms in one request
 
 Send an ordered JSON array as the `operations` parameter to `/pipeline`. Vixel decodes the source once and encodes the final image once. The following request crops the photo, sharpens it, and adds a text watermark before writing WebP.

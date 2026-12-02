@@ -1201,6 +1201,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "heifer"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f56f259fe336eda454c55130b48ffd470304ad33368c11a37a0fd571a33b831"
+dependencies = [
+ "heifer-hevc-dec",
+ "heifer-isobmff",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "heifer-hevc-dec"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f5c50a07c2485dc1defdcbd5e61c030f1bcde127e49f1e952925762795c1b42"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "heifer-isobmff"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6d2df240c6a94f09dbf077f313ae2960baa7ea8cf24b25a53bb6707e3b1cdad"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3585,6 +3614,7 @@ dependencies = [
  "fast_image_resize",
  "futures-util",
  "globset",
+ "heifer",
  "hex",
  "hmac",
  "http",

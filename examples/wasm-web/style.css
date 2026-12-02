@@ -45,7 +45,33 @@ p, h1, h2, figure { margin: 0; }
   text-decoration: none;
 }
 
-.header-content > a:last-child { font-size: 0.875rem; }
+.guide-nav {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: clamp(0.65rem, 2vw, 1.25rem);
+  font-size: 0.875rem;
+}
+
+.guide-nav [aria-current="page"] { color: inherit; font-weight: 700; }
+
+.guide {
+  max-width: 800px;
+  margin-block: 2rem;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  overflow-wrap: anywhere;
+  background: #fff;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+
+.guide h1 { font-size: clamp(1.75rem, 5vw, 2.75rem); line-height: 1.15; }
+.guide h2 { margin-top: 2rem; font-size: 1.4rem; }
+.guide p { margin-block: 0.75rem; }
+.guide code { font-family: ui-monospace, monospace; }
+.guide pre { overflow: auto; padding: 1rem; background: #eef3f9; border-radius: 6px; }
+.guide table { width: 100%; border-collapse: collapse; }
+.guide :is(th, td) { padding: 0.5rem; border-bottom: 1px solid var(--rule); text-align: left; }
+.guide img { max-width: 100%; height: auto; }
 
 .intro { padding-block: clamp(2rem, 6vw, 5rem) 1.75rem; }
 .intro h1 {

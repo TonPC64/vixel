@@ -3,16 +3,18 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node build-docs.js",
     "dev": "vite",
+    "prebuild": "node build-docs.js",
     "build": "vite build --base ./",
     "preview": "vite preview"
   },
   "dependencies": {
     "@jsquash/webp": "1.5.0",
-    "@keeratita/heic-converter": "0.6.2",
-    "@tonpc64/vixel-wasm": "0.2.0"
+    "@keeratita/heic-converter": "0.6.2"
   },
   "devDependencies": {
+    "markdown-it": "^15.0.3",
     "vite": "^8.4.0"
   }
 }

@@ -4,7 +4,12 @@ on:
   push:
     branches: [main]
     paths:
+      - 'docs/**'
       - 'examples/wasm-web/**'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'Makefile'
       - '.github/workflows/wasm-demo.yml'
   workflow_dispatch:
 
@@ -23,6 +28,22 @@ jobs:
         working-directory: examples/wasm-web
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-demo
+      - name: Read locked wasm-bindgen version
+        id: bindgen
+        working-directory: .
+        run: echo "version=$(cargo pkgid --locked wasm-bindgen | sed 's/.*@//')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - name: Build the browser module
+        working-directory: .
+        run: make wasm
       - uses: actions/setup-node@v6
         with:
           node-version: '24'

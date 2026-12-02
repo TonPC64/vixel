@@ -159,6 +159,10 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         OutputFormat::from_name(fmt_str)
             .ok_or_else(|| anyhow::anyhow!("unknown format '{fmt_str}'"))?
     } else if let Some(ext) = output.extension().and_then(|e| e.to_str()) {
+        anyhow::ensure!(
+            !ext.eq_ignore_ascii_case("heic") && !ext.eq_ignore_ascii_case("heif"),
+            "HEIC and HEIF are input-only formats; choose a different output extension"
+        );
         ResolvedFormat::from_name(ext)
             .map(OutputFormat::from)
             .unwrap_or(OutputFormat::Auto)

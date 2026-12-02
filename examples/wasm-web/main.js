@@ -73,6 +73,7 @@ form.addEventListener("submit", (event) => {
     height: height.valueAsNumber,
     format: format.value,
     quality: quality.valueAsNumber,
+    needsPreview: !original.naturalWidth,
   });
 });
 

@@ -1,4 +1,4 @@
-use crate::engine::decode::ImageMetadata;
+use crate::engine::decode::{HEIF_DECODE_BYTES_PER_PIXEL, ImageMetadata, InputFormat};
 use crate::engine::ops::{Operation, ResolvedFormat, TransformRequest};
 
 /// Execution plan produced before allocating pixel buffers.
@@ -41,7 +41,7 @@ pub fn build_plan(
             estimate_resize_dims(oriented_w, oriented_h, *width, *height, *scale, *enlarge);
         post_first_op_pixels = (dst_w as u64) * (dst_h as u64);
 
-        if meta.format == ResolvedFormat::Jpeg {
+        if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
             // Map target dimensions back to un-oriented JPEG grid if EXIF swaps axes
             let (raw_target_w, raw_target_h) = if apply_exif && matches!(meta.orientation, 5..=8) {
                 (dst_h, dst_w)
@@ -72,8 +72,13 @@ pub fn build_plan(
     };
 
     let bpp = (meta.channels.max(1) as u64).min(4);
-    let src_buf_bytes = decoded_pixels * bpp;
-    let dst_buf_bytes = post_first_op_pixels * bpp.max(3);
+    let (decode_bpp, resize_bpp) = if meta.format.is_heif() {
+        (HEIF_DECODE_BYTES_PER_PIXEL, 4)
+    } else {
+        (bpp, bpp.max(3))
+    };
+    let src_buf_bytes = decoded_pixels * decode_bpp;
+    let dst_buf_bytes = post_first_op_pixels * resize_bpp;
     // Floor at 512 KiB, sum of source + destination working buffers
     let estimated_peak_bytes = (src_buf_bytes + dst_buf_bytes).max(512 * 1024);
 
@@ -141,7 +146,7 @@ mod tests {
         let meta = ImageMetadata {
             width: 6000,
             height: 4000,
-            format: ResolvedFormat::Jpeg,
+            format: InputFormat::Encodable(ResolvedFormat::Jpeg),
             channels: 3,
             has_alpha: false,
             orientation: 6, // 90° CW -> oriented is 4000x6000
@@ -174,7 +179,7 @@ mod tests {
         let meta = ImageMetadata {
             width: 6000,
             height: 4000,
-            format: ResolvedFormat::Jpeg,
+            format: InputFormat::Encodable(ResolvedFormat::Jpeg),
             channels: 3,
             has_alpha: false,
             orientation: 1,

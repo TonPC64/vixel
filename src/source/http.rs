@@ -171,12 +171,12 @@ impl HttpSource {
             .host_str()
             .ok_or_else(|| AppError::BadRequest("source URL missing host".into()))?;
 
-        if let Some(ref allowlist) = self.allowed_hosts {
-            if !allowlist.is_match(host) {
-                return Err(AppError::Forbidden(format!(
-                    "host '{host}' is not in allowed_hosts"
-                )));
-            }
+        if let Some(ref allowlist) = self.allowed_hosts
+            && !allowlist.is_match(host)
+        {
+            return Err(AppError::Forbidden(format!(
+                "host '{host}' is not in allowed_hosts"
+            )));
         }
 
         // Also block literal IP literals immediately before even touching reqwest
@@ -225,13 +225,13 @@ impl HttpSource {
             )));
         }
 
-        if let Some(len) = resp.content_length() {
-            if len > self.max_src_bytes as u64 {
-                return Err(AppError::PayloadTooLarge(format!(
-                    "upstream Content-Length {len} exceeds max_src_bytes {}",
-                    self.max_src_bytes
-                )));
-            }
+        if let Some(len) = resp.content_length()
+            && len > self.max_src_bytes as u64
+        {
+            return Err(AppError::PayloadTooLarge(format!(
+                "upstream Content-Length {len} exceeds max_src_bytes {}",
+                self.max_src_bytes
+            )));
         }
 
         let initial_cap = resp

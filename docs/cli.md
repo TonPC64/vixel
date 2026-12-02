@@ -42,12 +42,21 @@ An 800×600 RGB JPEG can produce the following result. The dimensions are those 
 
 The fields match the server's `/info` response. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults. [Server guide](server.md#inspect-image-metadata)
 
+For HEIC and HEIF, `img info` reports the displayed dimensions after applying the container's rotation and crop to the header dimensions, with `orientation` set to `1`.
+
 ## Resize or convert an image
 
 Specify the output filename with `-o`. Vixel infers the format from its extension. The following command fits `photo.jpg` inside an 800×600 box and writes a WebP file.
 
 ```sh
 vixel img process photo.jpg -o thumbnail.webp --width 800 --height 600 --fit contain
+```
+
+Build from source to inspect and convert the primary still image in an iPhone HEIC or HEIF file. Choose an output format such as JPEG or WebP. The decoder produces 8-bit sRGB pixels. Files that use PQ or HLG HDR transfer curves require conversion to SDR first.
+
+```sh
+vixel img info IMG_1234.HEIC
+vixel img process IMG_1234.HEIC -o thumbnail.webp --width 800 --height 600 --fit contain
 ```
 
 Use `--fit cover` for a centered crop, `--fit smart` for a content-aware crop, or `--fit exact` to set width and height independently. `cover` is the default. You can pass a single dimension to preserve the aspect ratio. The CLI caps each output dimension at the corresponding input dimension.

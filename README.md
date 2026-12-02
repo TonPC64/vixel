@@ -18,15 +18,15 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 ### HTTP server
 
-Run `vixel-server` or the Docker image to transform images over HTTP, inspect metadata, and serve signed proxy URLs. [Server guide](docs/server.md)
+Run `vixel-server` or the Docker image to transform images over HTTP, inspect metadata, and serve signed proxy URLs. [Server guide](https://tonpc64.github.io/vixel/docs/server.html)
 
 ### Local CLI
 
-Use `vixel img` to resize, convert, filter, and inspect local image files. [CLI guide](docs/cli.md)
+Use `vixel img` to resize, convert, filter, and inspect local image files. [CLI guide](https://tonpc64.github.io/vixel/docs/cli.html)
 
 ### WebAssembly in the browser
 
-Import the WASM bundle to resize and convert images in a browser. [WASM guide](docs/wasm.md) · [Live demo](https://tonpc64.github.io/vixel/) · [Example source](examples/wasm-web/)
+Import the WASM bundle to resize and convert images in a browser. [WASM guide](https://tonpc64.github.io/vixel/docs/wasm.html) · [Live demo](https://tonpc64.github.io/vixel/) · [Example source](examples/wasm-web/)
 
 ---
 

@@ -82,7 +82,7 @@ impl PixelBuffer {
             ChannelLayout::Rgba8 => {}
             ChannelLayout::Rgb8 => {
                 let mut out = Vec::with_capacity(px_count * 4);
-                for rgb in self.data.chunks_exact(3) {
+                for rgb in self.data.as_chunks::<3>().0 {
                     out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
                 }
                 self.data = out;
@@ -98,7 +98,7 @@ impl PixelBuffer {
             }
             ChannelLayout::La8 => {
                 let mut out = Vec::with_capacity(px_count * 4);
-                for la in self.data.chunks_exact(2) {
+                for la in self.data.as_chunks::<2>().0 {
                     out.extend_from_slice(&[la[0], la[0], la[0], la[1]]);
                 }
                 self.data = out;
@@ -114,7 +114,7 @@ impl PixelBuffer {
             ChannelLayout::La8 => {
                 let px_count = (self.width as usize) * (self.height as usize);
                 let mut out = Vec::with_capacity(px_count);
-                for la in self.data.chunks_exact(2) {
+                for la in self.data.as_chunks::<2>().0 {
                     let a = la[1] as u16;
                     let v = ((la[0] as u16 * a) + 255 * (255 - a) + 127) / 255;
                     out.push(v as u8);
@@ -125,7 +125,7 @@ impl PixelBuffer {
             ChannelLayout::Rgba8 => {
                 let px_count = (self.width as usize) * (self.height as usize);
                 let mut out = Vec::with_capacity(px_count * 3);
-                for rgba in self.data.chunks_exact(4) {
+                for rgba in self.data.as_chunks::<4>().0 {
                     let a = rgba[3] as u16;
                     let inv = 255 - a;
                     let r = ((rgba[0] as u16 * a) + 255 * inv + 127) / 255;

@@ -19,7 +19,7 @@ await init();
 const output = resize(input, 800, 600, "webp");
 ```
 
-The Vite example uses the npm package in a Web Worker and previews the original and resized images. It loads additional browser codecs for lossy WebP output and iPhone HEIC or HEIF input. [Live demo](https://tonpc64.github.io/vixel/) · [Run the example locally](../examples/wasm-web/)
+The Vite example builds Vixel from source and runs it in a Web Worker. It previews the original and resized images, supports iPhone HEIC and HEIF files, and loads a separate encoder for lossy WebP. [Live demo](https://tonpc64.github.io/vixel/) · [Run the example locally](https://github.com/TonPC64/vixel/tree/main/examples/wasm-web/)
 
 ## Get the browser bundle
 
@@ -107,6 +107,8 @@ Open `http://127.0.0.1:8000`, choose a supported image, and download `thumbnail.
 After calling `await init()` once, pass a `Uint8Array` to `resize(input, maxWidth, maxHeight, format, quality?)`. It returns a new `Uint8Array` with the encoded image. Each bound must be an integer from 1 to 8192. For JPEG, the optional quality argument is an integer from 1 to 100 and defaults to 82.
 
 The module reads JPEG, PNG, WebP, GIF, TIFF, BMP, and ICO. It writes JPEG, PNG, lossless WebP, GIF, and TIFF. Animated inputs produce a still image. Input limits are 32 MiB, 24 megapixels, and 8192 pixels per side. Run `resize` in a Web Worker to keep the page responsive while processing large files.
+
+The source-built bundle also accepts HEIC and HEIF still-photo bytes directly. Read the selected file with `new Uint8Array(await file.arrayBuffer())` and pass it to `resize` as shown above. The same input limits apply, so a 48-megapixel iPhone photo requires the CLI or server.
 
 To retrieve source metadata, use `vixel img info` or call the server's `/info` endpoint. [CLI metadata](https://github.com/TonPC64/vixel/blob/main/docs/cli.md#inspect-an-image) · [Server metadata](https://github.com/TonPC64/vixel/blob/main/docs/server.md#inspect-image-metadata)
 

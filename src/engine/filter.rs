@@ -189,7 +189,7 @@ pub fn grayscale(src: PixelBuffer) -> PixelBuffer {
         ChannelLayout::L8 | ChannelLayout::La8 => src,
         ChannelLayout::Rgb8 => {
             let mut out = Vec::with_capacity(px);
-            for rgb in src.data.chunks_exact(3) {
+            for rgb in src.data.as_chunks::<3>().0 {
                 let y = (54 * rgb[0] as u32 + 183 * rgb[1] as u32 + 19 * rgb[2] as u32 + 128) >> 8;
                 out.push(y as u8);
             }
@@ -197,7 +197,7 @@ pub fn grayscale(src: PixelBuffer) -> PixelBuffer {
         }
         ChannelLayout::Rgba8 => {
             let mut out = Vec::with_capacity(px * 2);
-            for rgba in src.data.chunks_exact(4) {
+            for rgba in src.data.as_chunks::<4>().0 {
                 let y =
                     (54 * rgba[0] as u32 + 183 * rgba[1] as u32 + 19 * rgba[2] as u32 + 128) >> 8;
                 out.push(y as u8);

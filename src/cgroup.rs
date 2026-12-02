@@ -51,17 +51,17 @@ fn read_cgroup_memory_limit_bytes() -> Option<u64> {
     // cgroup v2
     if let Ok(raw) = fs::read_to_string("/sys/fs/cgroup/memory.max") {
         let trimmed = raw.trim();
-        if trimmed != "max" {
-            if let Ok(val) = trimmed.parse::<u64>() {
-                return Some(val);
-            }
+        if trimmed != "max"
+            && let Ok(val) = trimmed.parse::<u64>()
+        {
+            return Some(val);
         }
     }
     // cgroup v1 fallback
-    if let Ok(raw) = fs::read_to_string("/sys/fs/cgroup/memory/memory.limit_in_bytes") {
-        if let Ok(val) = raw.trim().parse::<u64>() {
-            return Some(val);
-        }
+    if let Ok(raw) = fs::read_to_string("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+        && let Ok(val) = raw.trim().parse::<u64>()
+    {
+        return Some(val);
     }
     None
 }
@@ -70,29 +70,24 @@ fn read_cgroup_cpus() -> Option<f64> {
     // cgroup v2: "<quota> <period>" or "max <period>"
     if let Ok(raw) = fs::read_to_string("/sys/fs/cgroup/cpu.max") {
         let mut parts = raw.split_whitespace();
-        if let (Some(quota_str), Some(period_str)) = (parts.next(), parts.next()) {
-            if quota_str != "max" {
-                if let (Ok(quota), Ok(period)) =
-                    (quota_str.parse::<f64>(), period_str.parse::<f64>())
-                {
-                    if quota > 0.0 && period > 0.0 {
-                        return Some(quota / period);
-                    }
-                }
-            }
+        if let (Some(quota_str), Some(period_str)) = (parts.next(), parts.next())
+            && quota_str != "max"
+            && let (Ok(quota), Ok(period)) = (quota_str.parse::<f64>(), period_str.parse::<f64>())
+            && quota > 0.0
+            && period > 0.0
+        {
+            return Some(quota / period);
         }
     }
     // cgroup v1 fallback
     if let (Ok(q_raw), Ok(p_raw)) = (
         fs::read_to_string("/sys/fs/cgroup/cpu/cpu.cfs_quota_us"),
         fs::read_to_string("/sys/fs/cgroup/cpu/cpu.cfs_period_us"),
-    ) {
-        if let (Ok(quota), Ok(period)) = (q_raw.trim().parse::<f64>(), p_raw.trim().parse::<f64>())
-        {
-            if quota > 0.0 && period > 0.0 {
-                return Some(quota / period);
-            }
-        }
+    ) && let (Ok(quota), Ok(period)) = (q_raw.trim().parse::<f64>(), p_raw.trim().parse::<f64>())
+        && quota > 0.0
+        && period > 0.0
+    {
+        return Some(quota / period);
     }
     None
 }
@@ -102,11 +97,10 @@ fn read_host_memory_bytes() -> Option<u64> {
     {
         if let Ok(meminfo) = fs::read_to_string("/proc/meminfo") {
             for line in meminfo.lines() {
-                if let Some(rest) = line.strip_prefix("MemTotal:") {
-                    let kb_str = rest.split_whitespace().next()?;
-                    if let Ok(kb) = kb_str.parse::<u64>() {
-                        return Some(kb * 1024);
-                    }
+                if let Some(rest) = line.strip_prefix("MemTotal:")
+                    && let Ok(kb) = rest.split_whitespace().next()?.parse::<u64>()
+                {
+                    return Some(kb * 1024);
                 }
             }
         }
@@ -116,12 +110,10 @@ fn read_host_memory_bytes() -> Option<u64> {
         if let Ok(out) = std::process::Command::new("sysctl")
             .args(["-n", "hw.memsize"])
             .output()
+            && let Ok(s) = String::from_utf8(out.stdout)
+            && let Ok(bytes) = s.trim().parse::<u64>()
         {
-            if let Ok(s) = String::from_utf8(out.stdout) {
-                if let Ok(bytes) = s.trim().parse::<u64>() {
-                    return Some(bytes);
-                }
-            }
+            return Some(bytes);
         }
     }
     None
@@ -129,22 +121,20 @@ fn read_host_memory_bytes() -> Option<u64> {
 
 pub fn read_current_memory_bytes() -> Option<u64> {
     // Prefer cgroup v2 current usage if inside container
-    if let Ok(raw) = fs::read_to_string("/sys/fs/cgroup/memory.current") {
-        if let Ok(val) = raw.trim().parse::<u64>() {
-            if val > 0 {
-                return Some(val);
-            }
-        }
+    if let Ok(raw) = fs::read_to_string("/sys/fs/cgroup/memory.current")
+        && let Ok(val) = raw.trim().parse::<u64>()
+        && val > 0
+    {
+        return Some(val);
     }
     // Linux /proc/self/statm RSS (2nd field in pages)
     #[cfg(target_os = "linux")]
     {
-        if let Ok(statm) = fs::read_to_string("/proc/self/statm") {
-            if let Some(rss_pages_str) = statm.split_whitespace().nth(1) {
-                if let Ok(pages) = rss_pages_str.parse::<u64>() {
-                    return Some(pages * 4096);
-                }
-            }
+        if let Ok(statm) = fs::read_to_string("/proc/self/statm")
+            && let Some(rss_pages_str) = statm.split_whitespace().nth(1)
+            && let Ok(pages) = rss_pages_str.parse::<u64>()
+        {
+            return Some(pages * 4096);
         }
     }
     None

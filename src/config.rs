@@ -188,37 +188,36 @@ impl AppConfig {
         if let Ok(v) = std::env::var("VIXEL_HOST") {
             self.host = v;
         }
-        if let Ok(v) = std::env::var("VIXEL_PORT").or_else(|_| std::env::var("PORT")) {
-            if let Ok(p) = v.parse() {
-                self.port = p;
-            }
+        if let Ok(v) = std::env::var("VIXEL_PORT").or_else(|_| std::env::var("PORT"))
+            && let Ok(p) = v.parse()
+        {
+            self.port = p;
         }
-        if let Ok(v) = std::env::var("VIXEL_WORKERS") {
-            if let Ok(w) = v.parse::<usize>() {
-                if w > 0 {
-                    self.workers = w;
-                }
-            }
+        if let Ok(v) = std::env::var("VIXEL_WORKERS")
+            && let Ok(w) = v.parse::<usize>()
+            && w > 0
+        {
+            self.workers = w;
         }
-        if let Ok(v) = std::env::var("VIXEL_LOG_FORMAT") {
-            if v.eq_ignore_ascii_case("json") {
-                self.log_format = LogFormat::Json;
-            }
+        if let Ok(v) = std::env::var("VIXEL_LOG_FORMAT")
+            && v.eq_ignore_ascii_case("json")
+        {
+            self.log_format = LogFormat::Json;
         }
-        if let Ok(v) = std::env::var("VIXEL_CACHE_MEMORY_MB") {
-            if let Ok(mb) = v.parse::<u64>() {
-                self.l1_cache_bytes = mb * 1024 * 1024;
-            }
+        if let Ok(v) = std::env::var("VIXEL_CACHE_MEMORY_MB")
+            && let Ok(mb) = v.parse::<u64>()
+        {
+            self.l1_cache_bytes = mb * 1024 * 1024;
         }
-        if let Ok(v) = std::env::var("VIXEL_PIXEL_BUDGET_MB") {
-            if let Ok(mb) = v.parse::<u64>() {
-                self.pixel_budget_bytes = mb * 1024 * 1024;
-            }
+        if let Ok(v) = std::env::var("VIXEL_PIXEL_BUDGET_MB")
+            && let Ok(mb) = v.parse::<u64>()
+        {
+            self.pixel_budget_bytes = mb * 1024 * 1024;
         }
-        if let Ok(v) = std::env::var("VIXEL_MAX_SRC_MB") {
-            if let Ok(mb) = v.parse::<usize>() {
-                self.max_src_bytes = mb * 1024 * 1024;
-            }
+        if let Ok(v) = std::env::var("VIXEL_MAX_SRC_MB")
+            && let Ok(mb) = v.parse::<usize>()
+        {
+            self.max_src_bytes = mb * 1024 * 1024;
         }
         if let Ok(v) = std::env::var("VIXEL_HMAC_KEYS") {
             self.hmac_keys = v
@@ -257,10 +256,10 @@ impl AppConfig {
         if let Ok(v) = std::env::var("VIXEL_AUTO_AVIF") {
             self.auto_avif = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
         }
-        if let Ok(v) = std::env::var("VIXEL_FS_ROOT") {
-            if !v.trim().is_empty() {
-                self.fs_root = Some(PathBuf::from(v));
-            }
+        if let Ok(v) = std::env::var("VIXEL_FS_ROOT")
+            && !v.trim().is_empty()
+        {
+            self.fs_root = Some(PathBuf::from(v));
         }
         if let Ok(v) = std::env::var("VIXEL_L2_BACKEND") {
             self.l2_cache.backend = match v.to_ascii_lowercase().as_str() {
@@ -276,18 +275,18 @@ impl AppConfig {
         if let Ok(v) = std::env::var("VIXEL_REDIS_URL") {
             self.l2_cache.redis_url = Some(v);
         }
-        if let Ok(bucket) = std::env::var("VIXEL_S3_BUCKET") {
-            if !bucket.is_empty() {
-                self.s3 = Some(S3Config {
-                    bucket,
-                    region: std::env::var("VIXEL_S3_REGION")
-                        .unwrap_or_else(|_| "us-east-1".to_string()),
-                    endpoint: std::env::var("VIXEL_S3_ENDPOINT").ok(),
-                    access_key_id: std::env::var("VIXEL_S3_ACCESS_KEY").ok(),
-                    secret_access_key: std::env::var("VIXEL_S3_SECRET_KEY").ok(),
-                    root: std::env::var("VIXEL_S3_ROOT").ok(),
-                });
-            }
+        if let Ok(bucket) = std::env::var("VIXEL_S3_BUCKET")
+            && !bucket.is_empty()
+        {
+            self.s3 = Some(S3Config {
+                bucket,
+                region: std::env::var("VIXEL_S3_REGION")
+                    .unwrap_or_else(|_| "us-east-1".to_string()),
+                endpoint: std::env::var("VIXEL_S3_ENDPOINT").ok(),
+                access_key_id: std::env::var("VIXEL_S3_ACCESS_KEY").ok(),
+                secret_access_key: std::env::var("VIXEL_S3_SECRET_KEY").ok(),
+                root: std::env::var("VIXEL_S3_ROOT").ok(),
+            });
         }
     }
 }

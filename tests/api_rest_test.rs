@@ -1,11 +1,14 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use bytes::Bytes;
 use http_body_util::BodyExt;
 use image::{ImageBuffer, Rgb};
 use std::process::Command;
 use tower::ServiceExt;
 use vixel::cgroup::SystemResources;
 use vixel::config::AppConfig;
+use vixel::engine::decode::{decode_pixels, sniff_header};
+use vixel::error::AppError;
 use vixel::server::{AppState, build_router};
 
 fn make_jpeg(w: u32, h: u32) -> Vec<u8> {
@@ -17,6 +20,64 @@ fn make_jpeg(w: u32, h: u32) -> Vec<u8> {
     enc.encode(&img, w, h, image::ExtendedColorType::Rgb8)
         .unwrap();
     out
+}
+
+#[tokio::test]
+async fn test_heif_metadata_and_conversion() {
+    // Six tiles show red above blue after the container's 90° clockwise rotation.
+    let sample = include_bytes!("fixtures/rotated-grid.heic");
+    let mut heif = sample.to_vec();
+    heif[8..12].copy_from_slice(b"mif1");
+    let meta = sniff_header(&heif, 320, 192 * 320).unwrap();
+    assert!(matches!(
+        sniff_header(&heif, 319, 192 * 320),
+        Err(AppError::ImageBomb(_))
+    ));
+    assert!(matches!(
+        sniff_header(&heif, 320, 192 * 320 - 1),
+        Err(AppError::ImageBomb(_))
+    ));
+    assert!(matches!(
+        decode_pixels(&heif, &meta, None, 64 * 1024),
+        Err(AppError::ImageBomb(_))
+    ));
+
+    let sys = SystemResources::detect();
+    let mut cfg = AppConfig::auto_tuned(&sys);
+    cfg.auto_webp = false;
+    let app = build_router(AppState::new(cfg, sys, None).unwrap());
+    let inspect = app
+        .clone()
+        .oneshot(Request::post("/info").body(Body::from(heif)).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(inspect.status(), StatusCode::OK);
+    let info: serde_json::Value =
+        serde_json::from_slice(&inspect.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(info["type"], "heif");
+    assert_eq!(info["width"], 192);
+    assert_eq!(info["height"], 320);
+    assert_eq!(info["orientation"], 1);
+
+    let resized = app
+        .oneshot(
+            Request::post("/fit?width=200&height=200")
+                .header(header::CONTENT_TYPE, "image/heic")
+                .body(Body::from(Bytes::from_static(sample)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resized.status(), StatusCode::OK);
+    assert_eq!(resized.headers()[header::CONTENT_TYPE], "image/jpeg");
+    let image = image::load_from_memory(&resized.into_body().collect().await.unwrap().to_bytes())
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(image.dimensions(), (120, 200));
+    let [r, _, b] = image.get_pixel(60, 50).0;
+    assert!(r > 220 && b < 30);
+    let [r, _, b] = image.get_pixel(60, 150).0;
+    assert!(b > 220 && r < 30);
 }
 
 #[tokio::test]

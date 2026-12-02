@@ -157,26 +157,23 @@ pub fn parse_proxy_options(
         }
 
         // Quality: q80
-        if let Some(q_str) = lower.strip_prefix('q') {
-            if let Ok(q) = q_str.parse::<u8>() {
-                if (1..=100).contains(&q) {
-                    req.quality = Some(q);
-                    continue;
-                }
-            }
+        if let Some(q_str) = lower.strip_prefix('q')
+            && let Ok(q) = q_str.parse::<u8>()
+            && (1..=100).contains(&q)
+        {
+            req.quality = Some(q);
+            continue;
         }
 
         // Rotation: r90, r180, r270
-        if let Some(r_str) = lower.strip_prefix('r') {
-            if let Ok(deg) = r_str.parse::<i32>() {
-                let angle = Rotation::from_degrees(deg).ok_or_else(|| {
-                    AppError::BadRequest(format!(
-                        "unsupported rotation angle {deg} (use 90/180/270)"
-                    ))
-                })?;
-                post_ops.push(Operation::Rotate { angle });
-                continue;
-            }
+        if let Some(r_str) = lower.strip_prefix('r')
+            && let Ok(deg) = r_str.parse::<i32>()
+        {
+            let angle = Rotation::from_degrees(deg).ok_or_else(|| {
+                AppError::BadRequest(format!("unsupported rotation angle {deg} (use 90/180/270)"))
+            })?;
+            post_ops.push(Operation::Rotate { angle });
+            continue;
         }
 
         // Blur: blur:2.5
@@ -218,15 +215,15 @@ pub fn parse_proxy_options(
         }
 
         // Scale factor: 0.5x
-        if let Some(scale_part) = lower.strip_suffix('x') {
-            if scale_part.contains('.') {
-                let s = scale_part
-                    .parse::<f32>()
-                    .map_err(|_| AppError::BadRequest(format!("invalid scale '{token}'")))?;
-                scale = Some(s);
-                has_resize = true;
-                continue;
-            }
+        if let Some(scale_part) = lower.strip_suffix('x')
+            && scale_part.contains('.')
+        {
+            let s = scale_part
+                .parse::<f32>()
+                .map_err(|_| AppError::BadRequest(format!("invalid scale '{token}'")))?;
+            scale = Some(s);
+            has_resize = true;
+            continue;
         }
 
         // Dimensions: `300x200`, `300x`, `x200`, `w300`, `h200`, or single integer `300` (300x300)
@@ -251,28 +248,28 @@ pub fn parse_proxy_options(
             continue;
         }
 
-        if let Some(w_str) = lower.strip_prefix('w') {
-            if let Ok(w) = w_str.parse::<u32>() {
-                width = Some(w);
-                has_resize = true;
-                continue;
-            }
+        if let Some(w_str) = lower.strip_prefix('w')
+            && let Ok(w) = w_str.parse::<u32>()
+        {
+            width = Some(w);
+            has_resize = true;
+            continue;
         }
-        if let Some(h_str) = lower.strip_prefix('h') {
-            if let Ok(h) = h_str.parse::<u32>() {
-                height = Some(h);
-                has_resize = true;
-                continue;
-            }
+        if let Some(h_str) = lower.strip_prefix('h')
+            && let Ok(h) = h_str.parse::<u32>()
+        {
+            height = Some(h);
+            has_resize = true;
+            continue;
         }
 
-        if let Ok(sq) = lower.parse::<u32>() {
-            if sq > 0 {
-                width = Some(sq);
-                height = Some(sq);
-                has_resize = true;
-                continue;
-            }
+        if let Ok(sq) = lower.parse::<u32>()
+            && sq > 0
+        {
+            width = Some(sq);
+            height = Some(sq);
+            has_resize = true;
+            continue;
         }
 
         return Err(AppError::BadRequest(format!(

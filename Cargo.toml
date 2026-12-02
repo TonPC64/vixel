@@ -3,7 +3,7 @@ name = "vixel"
 version = "0.2.0"
 default-run = "vixel"
 edition = "2024"
-rust-version = "1.87"
+rust-version = "1.88"
 license = "MIT"
 description = "High-velocity, minimal-memory Pure-Rust HTTP image processor, signed proxy, and CLI"
 repository = "https://github.com/TonPC64/vixel"
@@ -14,6 +14,7 @@ categories = ["multimedia::images", "web-programming::http-server", "command-lin
 # Pure-Rust Image Engine (SIMD + Shrink-on-Decode)
 bytes = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico"] }
+heifer = { version = "0.10.2", default-features = false }
 libjpeg-turbo-rs = "0.10"
 zune-jpeg = "0.4"
 zune-core = "0.4"

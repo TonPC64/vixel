@@ -21,10 +21,10 @@ fn load_optional_ttf() -> Option<FontArc> {
                 Some("/System/Library/Fonts/Helvetica.ttc".to_string()),
             ];
             for path in candidates.into_iter().flatten() {
-                if let Ok(bytes) = fs::read(&path) {
-                    if let Ok(font) = FontArc::try_from_vec(bytes) {
-                        return Some(font);
-                    }
+                if let Ok(bytes) = fs::read(&path)
+                    && let Ok(font) = FontArc::try_from_vec(bytes)
+                {
+                    return Some(font);
                 }
             }
             None

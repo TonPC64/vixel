@@ -35,10 +35,9 @@ pub fn should_bypass_cache(headers: &HeaderMap, query_nocache: bool) -> bool {
     if let Some(cc) = headers
         .get(header::CACHE_CONTROL)
         .and_then(|v| v.to_str().ok())
+        && (cc.contains("no-cache") || cc.contains("no-store"))
     {
-        if cc.contains("no-cache") || cc.contains("no-store") {
-            return true;
-        }
+        return true;
     }
     false
 }

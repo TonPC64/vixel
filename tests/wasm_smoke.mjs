@@ -21,3 +21,9 @@ assert.throws(() => resize(input, 0, 240, "webp"), /resize bounds/);
 assert.throws(() => resize(input, 320, 240, "jpeg", 256), /quality/);
 assert.throws(() => resize(input, 320, 240, "avif"), /choose jpeg/);
 assert.throws(() => resize(new Uint8Array(), 320, 240, "webp"), /image header/);
+
+const heic = await read("./fixtures/rotated-grid.heic");
+const portrait = Buffer.from(resize(heic, 200, 200, "png"));
+assert.equal(portrait.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+assert.equal(portrait.readUInt32BE(16), 120);
+assert.equal(portrait.readUInt32BE(20), 200);

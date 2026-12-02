@@ -7,11 +7,46 @@ use serde::Serialize;
 use std::io::Cursor;
 use zune_core::options::DecoderOptions;
 
+// RGBA output, decoded planes, and working space for container transforms.
+pub(super) const HEIF_DECODE_BYTES_PER_PIXEL: u64 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "&'static str")]
+pub enum InputFormat {
+    Encodable(ResolvedFormat),
+    Heic,
+    Heif,
+}
+
+impl InputFormat {
+    pub const fn is_heif(self) -> bool {
+        matches!(self, Self::Heic | Self::Heif)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const fn default_output(self) -> ResolvedFormat {
+        match self {
+            Self::Encodable(format) => format,
+            Self::Heic | Self::Heif => ResolvedFormat::Jpeg,
+        }
+    }
+}
+
+impl From<InputFormat> for &'static str {
+    fn from(format: InputFormat) -> Self {
+        match format {
+            InputFormat::Encodable(format) => format.as_str(),
+            InputFormat::Heic => "heic",
+            InputFormat::Heif => "heif",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ImageMetadata {
     pub width: u32,
     pub height: u32,
-    pub format: ResolvedFormat,
+    pub format: InputFormat,
     pub channels: u8,
     pub has_alpha: bool,
     pub orientation: u8,
@@ -35,7 +70,7 @@ impl From<ImageMetadata> for ImageInfo {
         Self {
             width: meta.width,
             height: meta.height,
-            r#type: meta.format.as_str(),
+            r#type: meta.format.into(),
             space: meta.space,
             has_alpha: meta.has_alpha,
             channels: meta.channels,
@@ -68,20 +103,57 @@ pub fn sniff_header(
         ));
     }
 
+    if let Some(format) = heif_format(bytes) {
+        let info = heifer::read_info(bytes)
+            .map_err(|e| AppError::Processing(format!("failed to read HEIF header: {e}")))?;
+        if !info.has_primary_image {
+            return Err(AppError::UnsupportedFormat(
+                "HEIF without a primary still image".into(),
+            ));
+        }
+        validate_dimensions(info.width, info.height, max_dimension, max_pixels)?;
+        // The decoder applies HEIF container transforms and reports display dimensions.
+        return Ok(ImageMetadata {
+            width: info.width,
+            height: info.height,
+            format,
+            channels: 3 + u8::from(info.has_alpha),
+            has_alpha: info.has_alpha,
+            orientation: 1,
+            space: "srgb",
+        });
+    }
+
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| AppError::UnsupportedFormat(e.to_string()))?;
-
     let img_fmt = reader
         .format()
         .ok_or_else(|| AppError::UnsupportedFormat("unrecognized magic bytes".to_string()))?;
-
     let format = map_image_format(img_fmt)?;
-
     let (width, height) = reader
         .into_dimensions()
         .map_err(|e| AppError::Processing(format!("failed to read image dimensions: {e}")))?;
+    validate_dimensions(width, height, max_dimension, max_pixels)?;
+    let (channels, has_alpha, space) = sniff_color_info(bytes, format);
 
+    Ok(ImageMetadata {
+        width,
+        height,
+        format: InputFormat::Encodable(format),
+        channels,
+        has_alpha,
+        orientation: read_exif_orientation(bytes).unwrap_or(1),
+        space,
+    })
+}
+
+fn validate_dimensions(
+    width: u32,
+    height: u32,
+    max_dimension: u32,
+    max_pixels: u64,
+) -> Result<(), AppError> {
     if width == 0 || height == 0 {
         return Err(AppError::BadRequest("zero-dimension image".to_string()));
     }
@@ -99,18 +171,17 @@ pub fn sniff_header(
         )));
     }
 
-    let (channels, has_alpha, space) = sniff_color_info(bytes, format);
-    let orientation = read_exif_orientation(bytes).unwrap_or(1);
+    Ok(())
+}
 
-    Ok(ImageMetadata {
-        width,
-        height,
-        format,
-        channels,
-        has_alpha,
-        orientation,
-        space,
-    })
+fn heif_format(bytes: &[u8]) -> Option<InputFormat> {
+    match bytes.get(4..12)? {
+        b"ftypheic" | b"ftypheix" | b"ftypheim" | b"ftypheis" | b"ftyphevc" | b"ftyphevx" => {
+            Some(InputFormat::Heic)
+        }
+        b"ftypmif1" | b"ftypmif2" | b"ftypmsf1" => Some(InputFormat::Heif),
+        _ => None,
+    }
 }
 
 fn map_image_format(fmt: ImageFormat) -> Result<ResolvedFormat, AppError> {
@@ -129,16 +200,16 @@ fn sniff_color_info(bytes: &[u8], format: ResolvedFormat) -> (u8, bool, &'static
     match format {
         ResolvedFormat::Jpeg => {
             let mut dec = jpeg_decoder::Decoder::new(Cursor::new(bytes));
-            if dec.read_info().is_ok() {
-                if let Some(info) = dec.info() {
-                    return match info.pixel_format {
-                        jpeg_decoder::PixelFormat::L8 | jpeg_decoder::PixelFormat::L16 => {
-                            (1, false, "b-w")
-                        }
-                        jpeg_decoder::PixelFormat::CMYK32 => (3, false, "cmyk"),
-                        _ => (3, false, "srgb"),
-                    };
-                }
+            if dec.read_info().is_ok()
+                && let Some(info) = dec.info()
+            {
+                return match info.pixel_format {
+                    jpeg_decoder::PixelFormat::L8 | jpeg_decoder::PixelFormat::L16 => {
+                        (1, false, "b-w")
+                    }
+                    jpeg_decoder::PixelFormat::CMYK32 => (3, false, "cmyk"),
+                    _ => (3, false, "srgb"),
+                };
             }
             (3, false, "srgb")
         }
@@ -183,7 +254,7 @@ pub fn decode_pixels(
     idct_scale_hint: Option<(u16, u16)>,
     max_alloc_bytes: u64,
 ) -> Result<PixelBuffer, AppError> {
-    if meta.format == ResolvedFormat::Jpeg {
+    if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
         let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
         let header = decoder.read_info();
         if let Some(buf) = decoder
@@ -204,6 +275,26 @@ pub fn decode_pixels(
             return decode_jpeg_scaled_idct(decoder, req_w, req_h);
         }
         return decode_jpeg_simd(bytes, meta.channels == 1);
+    }
+
+    if meta.format.is_heif() {
+        let max_pixels = max_alloc_bytes / HEIF_DECODE_BYTES_PER_PIXEL;
+        if u64::from(meta.width) * u64::from(meta.height) > max_pixels {
+            return Err(AppError::ImageBomb(
+                "HEIF decode exceeds the pixel memory budget".into(),
+            ));
+        }
+        let options = heifer::Options::new()
+            .with_max_threads(1)
+            .with_max_pixels(max_pixels);
+        let image = heifer::decode_srgb_rgba8(bytes, &options)
+            .map_err(|e| AppError::Processing(format!("HEIF decode failed: {e}")))?;
+        return Ok(PixelBuffer::new(
+            image.width,
+            image.height,
+            ChannelLayout::Rgba8,
+            image.data,
+        ));
     }
 
     let mut limits = Limits::default();
@@ -286,7 +377,7 @@ fn decode_jpeg_scaled_idct(
         jpeg_decoder::PixelFormat::L8 => Ok(PixelBuffer::new(w, h, ChannelLayout::L8, pixels)),
         jpeg_decoder::PixelFormat::L16 => {
             let mut l8 = Vec::with_capacity((w as usize) * (h as usize));
-            for pair in pixels.chunks_exact(2) {
+            for pair in pixels.as_chunks::<2>().0 {
                 let val = u16::from_ne_bytes([pair[0], pair[1]]);
                 l8.push((val >> 8) as u8);
             }
@@ -295,7 +386,7 @@ fn decode_jpeg_scaled_idct(
         jpeg_decoder::PixelFormat::RGB24 => Ok(PixelBuffer::new(w, h, ChannelLayout::Rgb8, pixels)),
         jpeg_decoder::PixelFormat::CMYK32 => {
             let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
-            for cmyk in pixels.chunks_exact(4) {
+            for cmyk in pixels.as_chunks::<4>().0 {
                 let c = 255u16 - cmyk[0] as u16;
                 let m = 255u16 - cmyk[1] as u16;
                 let y = 255u16 - cmyk[2] as u16;
