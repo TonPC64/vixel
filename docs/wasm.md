@@ -4,7 +4,7 @@ Use Vixel's WebAssembly module to resize and convert local images in a modern br
 
 ## Install with npm
 
-Once the package is published, add it to your frontend project.
+Add the published package to your frontend project.
 
 ```sh
 npm install @tonpc64/vixel-wasm
@@ -18,6 +18,8 @@ import init, { resize } from "@tonpc64/vixel-wasm";
 await init();
 const output = resize(input, 800, 600, "webp");
 ```
+
+The Vite example uses the npm package in a Web Worker and previews the original and resized images. [Live demo](https://tonpc64.github.io/vixel/) · [Run the example locally](../examples/wasm-web/)
 
 ## Get the browser bundle
 

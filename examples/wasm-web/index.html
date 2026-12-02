@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Resize and convert images locally in your browser with Vixel WebAssembly.">
+    <title>Vixel Image Resizer</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-content">
+        <a class="brand" href="https://github.com/TonPC64/vixel">vixel</a>
+        <a href="https://www.npmjs.com/package/@tonpc64/vixel-wasm">WASM package</a>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="intro">
+        <h1>Resize an image</h1>
+        <p>Vixel runs in your browser. Your images stay on this device.</p>
+      </div>
+      <div class="workspace">
+        <form id="settings">
+          <fieldset disabled>
+            <legend>Resize settings</legend>
+            <label for="file">Image</label>
+            <input id="file" type="file" accept="image/jpeg,image/png,image/webp">
+            <div class="dimensions">
+              <label>Max width (px)
+                <input name="width" type="number" min="1" max="8192" value="600" required>
+              </label>
+              <label>Max height (px)
+                <input name="height" type="number" min="1" max="8192" value="400" required>
+              </label>
+            </div>
+            <label for="format">Output format</label>
+            <select id="format" name="format">
+              <option value="webp">WebP (lossless)</option>
+              <option value="jpeg">JPEG</option>
+              <option value="png">PNG</option>
+            </select>
+            <button id="resize" type="submit" disabled>Resize image</button>
+          </fieldset>
+          <p id="status" role="status">Loading the sample photo…</p>
+        </form>
+
+        <section class="comparison" aria-label="Image comparison">
+          <figure>
+            <figcaption>
+              <h2>Original</h2>
+              <span id="original-details"></span>
+            </figcaption>
+            <div class="frame"><img id="original" alt="Original image" hidden></div>
+          </figure>
+          <figure>
+            <figcaption>
+              <h2>Resized</h2>
+              <span id="result-details"></span>
+            </figcaption>
+            <div class="frame"><img id="result" alt="Resized image" hidden></div>
+          </figure>
+          <div class="comparison-footer">
+            <p>Sample photo by <a href="https://unsplash.com/photos/-oWyJoSqBRM">Alexey Topolyanskiy</a></p>
+            <a class="download" id="download" hidden>Download image</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

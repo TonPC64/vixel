@@ -26,7 +26,7 @@ Use `vixel img` to resize, convert, filter, and inspect local image files. [CLI 
 
 ### WebAssembly in the browser
 
-Import the WASM bundle to resize and convert images in a browser. [WASM guide](docs/wasm.md)
+Import the WASM bundle to resize and convert images in a browser. [WASM guide](docs/wasm.md) · [Live demo](https://tonpc64.github.io/vixel/) · [Example source](examples/wasm-web/)
 
 ---
 
