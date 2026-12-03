@@ -1,9 +1,11 @@
 use crate::engine::buffer::PixelBuffer;
-use crate::engine::decode::{InputFormat, decode_pixels, sniff_header};
+use crate::engine::decode::{ImageInfo, InputFormat, decode_pixels, sniff_header};
 use crate::engine::encode::encode_buffer;
 use crate::engine::filter::apply_exif_orientation;
-use crate::engine::ops::{FitMode, Gravity, ResolvedFormat};
+use crate::engine::ops::{FitMode, Gravity, Operation, ResolvedFormat, TransformRequest};
+use crate::engine::planner::{build_plan, estimate_resize_dims};
 use crate::engine::resize::{contain_dimensions, execute_resize};
+use crate::engine::{resolve_target_format, run_pipeline_pixels, run_pipeline_sync};
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 
@@ -11,6 +13,8 @@ const MAX_DIMENSION: u32 = 8_192;
 const MAX_PIXELS: u64 = 24_000_000;
 const MAX_INPUT_BYTES: u32 = 32 * 1024 * 1024;
 const DECODE_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
+const DEFAULT_QUALITY: u8 = 82;
+const MAX_PIPELINE_OPS: usize = 16;
 
 fn check_input_size(input: &Uint8Array) -> Result<(), JsError> {
     if input.length() > MAX_INPUT_BYTES {
@@ -27,6 +31,15 @@ pub fn image_dimensions(input: &Uint8Array) -> Result<Vec<u32>, JsError> {
     let metadata = sniff_header(&input.to_vec(), u32::MAX, u64::MAX)?;
     let (width, height) = metadata.oriented_dimensions(true);
     Ok(vec![width, height])
+}
+
+/// Reads header metadata without decoding pixels and returns JSON matching `/info` and `vixel img info`.
+#[wasm_bindgen]
+pub fn image_info(input: &Uint8Array) -> Result<String, JsError> {
+    check_input_size(input)?;
+    let metadata = sniff_header(&input.to_vec(), u32::MAX, u64::MAX)?;
+    let info = ImageInfo::from(metadata);
+    serde_json::to_string(&info).map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// Fits an image inside a bounding box without enlargement and encodes it into the requested format.
@@ -85,6 +98,138 @@ pub fn resize_rgba(
         height: pixels.height,
         data: pixels.data,
     })
+}
+
+/// Executes a full Vixel `TransformRequest` JSON pipeline and encodes the output image.
+#[wasm_bindgen]
+pub fn transform(input: &Uint8Array, request_json: &str) -> Result<Vec<u8>, JsError> {
+    check_input_size(input)?;
+    let req: TransformRequest = serde_json::from_str(request_json)
+        .map_err(|e| JsError::new(&format!("invalid transform request JSON: {e}")))?;
+    let bytes = input.to_vec();
+    let metadata = sniff_header(&bytes, MAX_DIMENSION, MAX_PIXELS)?;
+    let target_format =
+        resolve_target_format(req.output_format, None, metadata.format.default_output());
+    if target_format == ResolvedFormat::Avif {
+        return Err(JsError::new("choose jpeg, png, webp, gif, or tiff output"));
+    }
+    validate_transform_request(&req, &metadata)?;
+    let plan = build_plan(&metadata, &req, target_format, DEFAULT_QUALITY);
+    let out = run_pipeline_sync(&bytes, &metadata, &req, &plan, DECODE_BUDGET_BYTES)?;
+    Ok(out.bytes.into())
+}
+
+/// Executes a full Vixel `TransformRequest` JSON pipeline and returns RGBA pixels for external encoders.
+#[wasm_bindgen]
+pub fn transform_rgba(input: &Uint8Array, request_json: &str) -> Result<RgbaImage, JsError> {
+    check_input_size(input)?;
+    let req: TransformRequest = serde_json::from_str(request_json)
+        .map_err(|e| JsError::new(&format!("invalid transform request JSON: {e}")))?;
+    let bytes = input.to_vec();
+    let metadata = sniff_header(&bytes, MAX_DIMENSION, MAX_PIXELS)?;
+    validate_transform_request(&req, &metadata)?;
+    let plan = build_plan(&metadata, &req, ResolvedFormat::Png, DEFAULT_QUALITY);
+    let mut pixels = run_pipeline_pixels(&bytes, &metadata, &req, &plan, DECODE_BUDGET_BYTES)?;
+    pixels.ensure_rgba8();
+    Ok(RgbaImage {
+        width: pixels.width,
+        height: pixels.height,
+        data: pixels.data,
+    })
+}
+
+fn validate_transform_request(
+    req: &TransformRequest,
+    meta: &crate::engine::decode::ImageMetadata,
+) -> Result<(), JsError> {
+    if req.ops.len() > MAX_PIPELINE_OPS {
+        return Err(JsError::new("pipeline may contain at most 16 operations"));
+    }
+    if let Some(q) = req.quality
+        && !(1..=100).contains(&q)
+    {
+        return Err(JsError::new("quality must be an integer from 1 to 100"));
+    }
+
+    let (mut cur_w, mut cur_h) = meta.oriented_dimensions(req.auto_orient);
+    for op in &req.ops {
+        match op {
+            Operation::AutoRotate => {
+                if !req.auto_orient {
+                    (cur_w, cur_h) = meta.oriented_dimensions(true);
+                }
+            }
+            Operation::Extract {
+                left,
+                top,
+                width,
+                height,
+            } => {
+                if *width == 0 || *height == 0 || *width > MAX_DIMENSION || *height > MAX_DIMENSION
+                {
+                    return Err(JsError::new(
+                        "extract width and height must be integers from 1 to 8192",
+                    ));
+                }
+                if *left >= cur_w || *top >= cur_h {
+                    return Err(JsError::new(&format!(
+                        "extract offset ({left}, {top}) is outside {cur_w}x{cur_h} image"
+                    )));
+                }
+                cur_w = (*width).min(cur_w - *left);
+                cur_h = (*height).min(cur_h - *top);
+            }
+            Operation::Resize {
+                width,
+                height,
+                scale,
+                enlarge,
+                ..
+            } => {
+                for d in [width, height].into_iter().flatten() {
+                    if *d == 0 || *d > MAX_DIMENSION {
+                        return Err(JsError::new(
+                            "resize bounds must be integers from 1 to 8192",
+                        ));
+                    }
+                }
+                if let Some(s) = scale
+                    && (!s.is_finite() || !(0.01..=8.0).contains(s))
+                {
+                    return Err(JsError::new("scale must be between 0.01 and 8.0"));
+                }
+                let (nw, nh) =
+                    estimate_resize_dims(cur_w, cur_h, *width, *height, *scale, *enlarge);
+                if nw > MAX_DIMENSION
+                    || nh > MAX_DIMENSION
+                    || u64::from(nw) * u64::from(nh) > MAX_PIXELS
+                {
+                    return Err(JsError::new(
+                        "resized dimensions exceed 8192 px or 24 MP browser limit",
+                    ));
+                }
+                cur_w = nw;
+                cur_h = nh;
+            }
+            Operation::Rotate { angle } => {
+                if angle.swaps_axes() {
+                    std::mem::swap(&mut cur_w, &mut cur_h);
+                }
+            }
+            Operation::Blur { sigma } | Operation::Sharpen { sigma } => {
+                if !sigma.is_finite() || *sigma <= 0.0 {
+                    return Err(JsError::new("filter sigma must be a positive number"));
+                }
+            }
+            Operation::FlipHorizontal | Operation::FlipVertical | Operation::Grayscale => {}
+            Operation::WatermarkText { opacity, scale, .. } => {
+                if !opacity.is_finite() || !scale.is_finite() {
+                    return Err(JsError::new("watermark opacity and scale must be finite"));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_bounds(max_width: f64, max_height: f64) -> Result<(), JsError> {

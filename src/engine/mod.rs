@@ -10,16 +10,13 @@ pub mod watermark;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::config::AppConfig;
+use crate::engine::decode::{ImageMetadata, decode_pixels};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels, sniff_header};
-#[cfg(not(target_arch = "wasm32"))]
+use crate::engine::decode::{InputFormat, sniff_header};
 use crate::engine::encode::encode_buffer;
-use crate::engine::ops::ResolvedFormat;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::engine::ops::{Operation, OutputFormat, TransformRequest};
+use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::error::AppError;
 use bytes::Bytes;
 #[cfg(not(target_arch = "wasm32"))]
@@ -109,15 +106,7 @@ impl ImageEngine {
         preferred_auto: Option<ResolvedFormat>,
         source_format: ResolvedFormat,
     ) -> ResolvedFormat {
-        match requested {
-            OutputFormat::Auto => preferred_auto.unwrap_or(source_format),
-            OutputFormat::Jpeg => ResolvedFormat::Jpeg,
-            OutputFormat::Png => ResolvedFormat::Png,
-            OutputFormat::Webp => ResolvedFormat::Webp,
-            OutputFormat::Avif => ResolvedFormat::Avif,
-            OutputFormat::Gif => ResolvedFormat::Gif,
-            OutputFormat::Tiff => ResolvedFormat::Tiff,
-        }
+        resolve_target_format(requested, preferred_auto, source_format)
     }
 
     /// Executes the full zero-waste pipeline under both CPU worker & byte-weighted pixel RAM admission control.
@@ -214,14 +203,29 @@ impl ImageEngine {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn run_pipeline_sync(
+pub(crate) fn resolve_target_format(
+    requested: OutputFormat,
+    preferred_auto: Option<ResolvedFormat>,
+    source_format: ResolvedFormat,
+) -> ResolvedFormat {
+    match requested {
+        OutputFormat::Auto => preferred_auto.unwrap_or(source_format),
+        OutputFormat::Jpeg => ResolvedFormat::Jpeg,
+        OutputFormat::Png => ResolvedFormat::Png,
+        OutputFormat::Webp => ResolvedFormat::Webp,
+        OutputFormat::Avif => ResolvedFormat::Avif,
+        OutputFormat::Gif => ResolvedFormat::Gif,
+        OutputFormat::Tiff => ResolvedFormat::Tiff,
+    }
+}
+
+pub(crate) fn run_pipeline_pixels(
     src_bytes: &[u8],
     meta: &ImageMetadata,
     req: &TransformRequest,
     plan: &planner::ExecutionPlan,
     max_alloc_bytes: u64,
-) -> Result<TransformOutput, AppError> {
+) -> Result<buffer::PixelBuffer, AppError> {
     let mut buf = decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?;
 
     if plan.apply_exif_before_ops {
@@ -278,6 +282,17 @@ pub(crate) fn run_pipeline_sync(
         };
     }
 
+    Ok(buf)
+}
+
+pub(crate) fn run_pipeline_sync(
+    src_bytes: &[u8],
+    meta: &ImageMetadata,
+    req: &TransformRequest,
+    plan: &planner::ExecutionPlan,
+    max_alloc_bytes: u64,
+) -> Result<TransformOutput, AppError> {
+    let buf = run_pipeline_pixels(src_bytes, meta, req, plan, max_alloc_bytes)?;
     let final_w = buf.width;
     let final_h = buf.height;
     let encoded = encode_buffer(buf, plan.target_format, plan.quality)?;

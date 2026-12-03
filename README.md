@@ -18,7 +18,7 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 Vixel 0.4.0 speeds up browser thumbnails with scaled JPEG decoding and adds an RGBA output for use with other encoders. The server, CLI, and browser accept HEIC and HEIF still photos, including photos from iPhones. You can inspect source dimensions and convert photos to formats such as JPEG or WebP.
 
-The server and CLI report format, color space, channels, alpha, and orientation alongside dimensions. The server can chain HTTP transforms. The CLI applies its transform flags to local files in a fixed order. The WASM package exposes aspect-ratio-preserving resize and conversion, plus a header reader for displayed dimensions.
+The server and CLI report format, color space, channels, alpha, and orientation alongside dimensions. The server can chain HTTP transforms. The CLI applies its transform flags to local files in a fixed order. The WASM package exposes aspect-ratio-preserving resize, transform operations, header metadata, and pixel output for custom encoders.
 
 ### HTTP server
 

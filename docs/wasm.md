@@ -140,6 +140,40 @@ const [width, height] = image_dimensions(input);
 
 For additional source metadata, use `vixel img info` or call the server's `/info` endpoint. [CLI metadata](https://github.com/TonPC64/vixel/blob/main/docs/cli.md#inspect-an-image) · [Server metadata](https://github.com/TonPC64/vixel/blob/main/docs/server.md#inspect-image-metadata)
 
+## Inspect header metadata
+
+Version 0.4.0 and newer export `image_info(input)` for zero-pixel-decode metadata inspection. It returns a JSON string with the detected type, dimensions, color space, channel layout, alpha status, and EXIF orientation.
+
+```js
+import init, { image_info } from "./vixel-web/vixel.js";
+
+await init();
+const info = JSON.parse(image_info(input));
+```
+
+## Apply a transform pipeline
+
+`transform(input, requestJson)` encodes the result and `transform_rgba(input, requestJson)` returns a `RgbaImage` for encoders that consume pixels directly. The request is JSON with every field required. Use the serialized operation tags and enum values below.
+
+```js
+const request = JSON.stringify({
+  ops: [
+    { op: "resize", width: 600, height: 400, scale: null, fit: "contain", gravity: "center", enlarge: false },
+    { op: "rotate", angle: "Deg90" },
+  ],
+  output_format: "png",
+  quality: null,
+  strip_metadata: true,
+  auto_orient: true,
+});
+
+const output = transform(input, request);
+```
+
+Supported operation tags are `resize`, `extract`, `rotate`, `fliphorizontal`, `flipvertical`, `grayscale`, `blur`, `sharpen`, and `watermarktext`. Rotation angles are `"Deg90"`, `"Deg180"`, and `"Deg270"`; fit modes are `contain`, `cover`, `smart`, `exact`, and `scale`; gravity values are lowercase names such as `center`, `northwest`, and `southeast`.
+
+Watermark text uses the built-in 5×7 bitmap font, with uppercase ASCII only. The color is an RGB array and opacity is from `0.05` through `1`.
+
 ## Publish the npm package
 
 For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.4.0`, run the following command.

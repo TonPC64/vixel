@@ -24,7 +24,6 @@ impl InputFormat {
         matches!(self, Self::Heic | Self::Heif)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub const fn default_output(self) -> ResolvedFormat {
         match self {
             Self::Encodable(format) => format,

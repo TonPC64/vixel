@@ -3,16 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Resize and convert images locally in your browser with Vixel WebAssembly.">
-    <title>Vixel Image Resizer</title>
+    <meta name="description" content="Interactive browser playground for Vixel: smart crop, resize, extract, rotate, filter, watermark, inspect metadata, and convert images locally with Rust WebAssembly.">
+    <title>Vixel Playground — Rust + WASM Image Engine</title>
     <link rel="stylesheet" href="./style.css">
     <script type="module" src="./main.js"></script>
   </head>
   <body>
+    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
     <header class="site-header">
       <div class="container header-content">
-        <a class="brand" href="https://github.com/TonPC64/vixel">vixel</a>
+        <a class="brand" href="https://github.com/TonPC64/vixel" aria-label="Vixel">vixel</a>
         <nav class="guide-nav" aria-label="Documentation">
+          <a href="./" aria-current="page">Playground</a>
           <a href="./docs/cli.html">CLI</a>
           <a href="./docs/server.html">Server</a>
           <a href="./docs/wasm.html">WASM</a>
@@ -22,35 +24,201 @@
 
     <main class="container">
       <div class="intro">
-        <h1>Resize an image</h1>
-        <p>Vixel runs in your browser. Your images stay on this device.</p>
+        <span class="cube cube-a" aria-hidden="true"></span>
+        <span class="cube cube-b" aria-hidden="true"></span>
+        <span class="cube cube-c" aria-hidden="true"></span>
+        <h1>Image engine playground</h1>
+        <p>Explore Vixel’s pure-Rust pipeline locally in your browser via WebAssembly SIMD — smart crop, resize, region extract, geometry, filters, watermarks, zero-decode metadata inspection, and live CLI &amp; HTTP server equivalents. Your files never leave this device.</p>
+        <div class="preset-bar" role="group" aria-label="Quick feature presets">
+          <span class="preset-label">Presets:</span>
+          <button type="button" class="chip active" data-preset="thumbnail">WebP thumbnail</button>
+          <button type="button" class="chip" data-preset="smart-square">Smart crop 1:1</button>
+          <button type="button" class="chip" data-preset="banner-cover">Banner cover</button>
+          <button type="button" class="chip" data-preset="crisp-sharpen">Crisp sharpen</button>
+          <button type="button" class="chip" data-preset="bw-watermark">B&amp;W + watermark</button>
+          <button type="button" class="chip" data-preset="privacy-blur">Gaussian blur</button>
+          <button type="button" class="chip chip-ghost" data-preset="reset">Reset</button>
+        </div>
       </div>
-      <div class="workspace">
+
+      <div class="workspace" id="dropzone">
         <form id="settings">
           <fieldset disabled>
-            <legend>Resize settings</legend>
-            <label for="file">Image</label>
-            <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.heic,.heif" aria-describedby="accepted-input">
-            <p id="accepted-input">JPEG, PNG, WebP, GIF, HEIC or HEIF</p>
-            <div class="dimensions">
-              <label>Max width (px)
-                <input name="width" type="number" min="1" max="8192" value="600" required>
-              </label>
-              <label>Max height (px)
-                <input name="height" type="number" min="1" max="8192" value="400" required>
+            <legend>Transform pipeline</legend>
+
+            <div class="control-block">
+              <label for="file">Source image</label>
+              <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/tiff,image/bmp,image/x-icon,image/heic,image/heif,.heic,.heif,.tif,.tiff,.bmp,.ico" aria-describedby="accepted-input">
+              <p id="accepted-input">Drop or pick JPEG, PNG, WebP, GIF, TIFF, BMP, ICO, HEIC, or HEIF (up to 32 MiB)</p>
+            </div>
+
+            <div class="control-section">
+              <h3>Resize &amp; fit</h3>
+              <label for="resize-mode">Fit mode</label>
+              <select id="resize-mode" name="resizeMode">
+                <option value="contain" selected>Contain (fit inside box)</option>
+                <option value="smart">Smart crop (Sobel edge + entropy)</option>
+                <option value="cover">Cover (fill &amp; gravity crop)</option>
+                <option value="exact">Exact (stretch to box)</option>
+                <option value="scale">Scale factor (proportional)</option>
+                <option value="none">Original dimensions (no resize)</option>
+              </select>
+
+              <div class="dimensions" id="box-dimensions">
+                <label>Width (px)
+                  <input name="width" type="number" min="1" max="8192" value="600">
+                </label>
+                <label>Height (px)
+                  <input name="height" type="number" min="1" max="8192" value="400">
+                </label>
+              </div>
+
+              <div id="scale-control" hidden>
+                <label>Scale factor (0.05–4.0×)
+                  <input name="scale" type="number" min="0.05" max="4" step="0.05" value="0.5">
+                </label>
+              </div>
+
+              <div id="gravity-control" hidden>
+                <label for="gravity">Crop gravity</label>
+                <select id="gravity" name="gravity">
+                  <option value="center" selected>Center</option>
+                  <option value="north">North (top)</option>
+                  <option value="south">South (bottom)</option>
+                  <option value="west">West (left)</option>
+                  <option value="east">East (right)</option>
+                  <option value="northwest">North-west (top-left)</option>
+                  <option value="northeast">North-east (top-right)</option>
+                  <option value="southwest">South-west (bottom-left)</option>
+                  <option value="southeast">South-east (bottom-right)</option>
+                </select>
+              </div>
+
+              <label class="checkbox-row" id="enlarge-control">
+                <input type="checkbox" name="enlarge">
+                <span>Allow enlarge (upscale smaller images)</span>
               </label>
             </div>
-            <label for="format">Output format</label>
-            <select id="format" name="format">
-              <option value="webp-lossy" selected>WebP (lossy)</option>
-              <option value="webp">WebP (lossless)</option>
-              <option value="jpeg">JPEG</option>
-              <option value="png">PNG</option>
-            </select>
-            <label id="quality-control">WebP quality (1–100)
-              <input name="quality" type="number" min="1" max="100" value="80" required>
-            </label>
-            <button id="resize" type="submit" disabled>Resize image</button>
+
+            <details class="accordion" id="extract-panel">
+              <summary>Region extract (pre-crop) <span class="badge" id="extract-badge" hidden>Active</span></summary>
+              <div class="accordion-body">
+                <div class="inline-spread">
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="extractEnabled" id="extract-enabled">
+                    <span>Extract region before resize</span>
+                  </label>
+                  <button type="button" class="mini-btn" id="extract-center-btn">Center 50%</button>
+                </div>
+                <div class="dimensions">
+                  <label>Left (px)
+                    <input name="extractLeft" type="number" min="0" max="8191" value="0">
+                  </label>
+                  <label>Top (px)
+                    <input name="extractTop" type="number" min="0" max="8191" value="0">
+                  </label>
+                  <label>Width (px)
+                    <input name="extractWidth" type="number" min="1" max="8192" value="800">
+                  </label>
+                  <label>Height (px)
+                    <input name="extractHeight" type="number" min="1" max="8192" value="600">
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <details class="accordion" id="geometry-panel">
+              <summary>Orientation &amp; geometry <span class="badge" id="geometry-badge" hidden>Active</span></summary>
+              <div class="accordion-body">
+                <label class="checkbox-row">
+                  <input type="checkbox" name="autoOrient" checked>
+                  <span>Auto-orient from EXIF header</span>
+                </label>
+                <label for="rotate">Rotate clockwise</label>
+                <select id="rotate" name="rotate">
+                  <option value="0" selected>0° (none)</option>
+                  <option value="90">90° CW</option>
+                  <option value="180">180°</option>
+                  <option value="270">270° CW</option>
+                </select>
+                <div class="check-grid">
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="flipH">
+                    <span>Flip horizontal (flop)</span>
+                  </label>
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="flipV">
+                    <span>Flip vertical (flip)</span>
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <details class="accordion" id="filters-panel">
+              <summary>Filters &amp; color <span class="badge" id="filters-badge" hidden>Active</span></summary>
+              <div class="accordion-body">
+                <label class="checkbox-row">
+                  <input type="checkbox" name="grayscale">
+                  <span>Grayscale (compact L8 / La8 luma)</span>
+                </label>
+                <label>Gaussian blur σ (<span id="blur-val">0</span>)
+                  <input name="blur" type="range" min="0" max="20" step="0.5" value="0">
+                </label>
+                <label>Unsharp mask sharpen σ (<span id="sharpen-val">0</span>)
+                  <input name="sharpen" type="range" min="0" max="5" step="0.1" value="0">
+                </label>
+              </div>
+            </details>
+
+            <details class="accordion" id="watermark-panel">
+              <summary>Text watermark <span class="badge" id="watermark-badge" hidden>Active</span></summary>
+              <div class="accordion-body">
+                <label>Watermark text
+                  <input name="watermarkText" type="text" maxlength="64" placeholder="e.g. © VIXEL 2026">
+                </label>
+                <div class="dimensions">
+                  <label>Position
+                    <select name="watermarkGravity">
+                      <option value="southeast" selected>South-east</option>
+                      <option value="southwest">South-west</option>
+                      <option value="northeast">North-east</option>
+                      <option value="northwest">North-west</option>
+                      <option value="center">Center</option>
+                      <option value="south">South</option>
+                      <option value="north">North</option>
+                    </select>
+                  </label>
+                  <label>Color
+                    <input name="watermarkColor" type="color" value="#ffffff" class="color-input">
+                  </label>
+                  <label>Opacity (0.05–1)
+                    <input name="watermarkOpacity" type="number" min="0.05" max="1" step="0.05" value="0.7">
+                  </label>
+                  <label>Size ratio (0.02–0.25)
+                    <input name="watermarkScale" type="number" min="0.02" max="0.25" step="0.01" value="0.06">
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <div class="control-section">
+              <h3>Output encoding</h3>
+              <label for="format">Output format</label>
+              <select id="format" name="format">
+                <option value="webp-lossy" selected>WebP (lossy)</option>
+                <option value="webp">WebP (lossless)</option>
+                <option value="jpeg">JPEG (4:2:0 / 4:4:4 SIMD)</option>
+                <option value="png">PNG</option>
+                <option value="gif">GIF</option>
+                <option value="tiff">TIFF</option>
+              </select>
+              <label id="quality-control" class="range-control">
+                <span>Quality: <strong id="quality-val">80</strong></span>
+                <input name="quality" type="range" min="1" max="100" value="80">
+              </label>
+            </div>
+
+            <button id="resize" type="submit" disabled>Run pipeline</button>
           </fieldset>
           <p id="status" role="status">Loading the sample photo…</p>
         </form>
@@ -65,20 +233,47 @@
           </figure>
           <figure>
             <figcaption>
-              <h2>Resized</h2>
+              <h2>Output</h2>
               <span id="result-details"></span>
             </figcaption>
-            <div class="frame"><img id="result" alt="Resized image" hidden></div>
+            <div class="frame"><img id="result" alt="Processed output image" hidden></div>
           </figure>
+
+          <div class="inspector-card" id="inspector-card" hidden>
+            <div class="inspector-header">
+              <h3>Header metadata (<code>image_info</code> · zero pixel decode)</h3>
+            </div>
+            <div class="inspector-pills" id="inspector-pills"></div>
+          </div>
+
           <dl id="output-info" hidden>
             <div><dt>Output format</dt><dd id="output-format"></dd></div>
+            <div><dt>Output dimensions</dt><dd id="output-dims"></dd></div>
             <div><dt>Size change</dt><dd id="size-change"></dd></div>
-            <div><dt>Processing time</dt><dd id="elapsed"></dd></div>
+            <div><dt>Pipeline ops</dt><dd id="ops-summary"></dd></div>
+            <div><dt>Worker time</dt><dd id="elapsed"></dd></div>
           </dl>
+
           <div class="comparison-footer">
             <p>Sample photo by <a href="https://unsplash.com/photos/-oWyJoSqBRM">Alexey Topolyanskiy</a> · <a href="./codec-licenses.txt">Codec licenses</a></p>
-            <a class="download" id="download" hidden>Download image</a>
+            <a class="download" id="download" hidden>Download output</a>
           </div>
+
+          <section class="recipes" id="recipes" aria-label="CLI and HTTP server equivalents">
+            <div class="recipes-head">
+              <h3>Run this exact pipeline anywhere</h3>
+              <div class="recipe-tabs" role="tablist" aria-label="Target environment">
+                <button type="button" role="tab" class="tab-btn active" aria-selected="true" data-tab="cli">Local CLI</button>
+                <button type="button" role="tab" class="tab-btn" aria-selected="false" data-tab="proxy">Server Proxy URL</button>
+                <button type="button" role="tab" class="tab-btn" aria-selected="false" data-tab="rest">Server REST / Pipeline</button>
+                <button type="button" role="tab" class="tab-btn" aria-selected="false" data-tab="wasm">WASM JS</button>
+              </div>
+            </div>
+            <div class="recipe-box">
+              <pre><code id="recipe-code"></code></pre>
+              <button type="button" class="mini-btn copy-btn" id="copy-recipe">Copy</button>
+            </div>
+          </section>
         </section>
       </div>
     </main>
