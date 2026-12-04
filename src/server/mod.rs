@@ -219,6 +219,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(routes_rest::handle_convert).post(routes_rest::handle_convert),
         )
         .route(
+            "/blurhash",
+            get(routes_rest::handle_blurhash).post(routes_rest::handle_blurhash),
+        )
+        .route(
             "/pipeline",
             get(routes_rest::handle_pipeline).post(routes_rest::handle_pipeline),
         )

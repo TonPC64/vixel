@@ -10,6 +10,7 @@ pub enum OutputFormat {
     Avif,
     Gif,
     Tiff,
+    Blurhash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -21,6 +22,7 @@ pub enum ResolvedFormat {
     Avif,
     Gif,
     Tiff,
+    Blurhash,
 }
 
 impl ResolvedFormat {
@@ -32,6 +34,7 @@ impl ResolvedFormat {
             Self::Avif => "image/avif",
             Self::Gif => "image/gif",
             Self::Tiff => "image/tiff",
+            Self::Blurhash => "text/plain; charset=utf-8",
         }
     }
 
@@ -43,6 +46,7 @@ impl ResolvedFormat {
             Self::Avif => "avif",
             Self::Gif => "gif",
             Self::Tiff => "tiff",
+            Self::Blurhash => "blurhash",
         }
     }
 
@@ -54,6 +58,7 @@ impl ResolvedFormat {
             "avif" => Some(Self::Avif),
             "gif" => Some(Self::Gif),
             "tif" | "tiff" => Some(Self::Tiff),
+            "blurhash" => Some(Self::Blurhash),
             _ => None,
         }
     }
@@ -77,6 +82,7 @@ impl From<ResolvedFormat> for OutputFormat {
             ResolvedFormat::Avif => Self::Avif,
             ResolvedFormat::Gif => Self::Gif,
             ResolvedFormat::Tiff => Self::Tiff,
+            ResolvedFormat::Blurhash => Self::Blurhash,
         }
     }
 }
@@ -269,6 +275,8 @@ pub struct TransformRequest {
     pub quality: Option<u8>,
     #[serde(default)]
     pub lossless: bool,
+    #[serde(default)]
+    pub blurhash_components: Option<(u8, u8)>,
     pub strip_metadata: bool,
     pub auto_orient: bool,
 }
@@ -280,6 +288,7 @@ impl Default for TransformRequest {
             output_format: OutputFormat::Auto,
             quality: None,
             lossless: false,
+            blurhash_components: None,
             strip_metadata: true,
             auto_orient: true,
         }

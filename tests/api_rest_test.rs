@@ -328,4 +328,20 @@ async fn test_display_p3_icc_conversion_and_metadata_preservation() {
         kept_bytes.windows(6).any(|w| w == b"Exif\0\0"),
         "expected preserved EXIF segment when stripmeta=false"
     );
+
+    // 4. /info?blurhash=true returns inline BlurHash string
+    let bh_info_resp = app
+        .oneshot(
+            Request::post("/info?blurhash=true")
+                .body(Body::from(make_jpeg(320, 240)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bh_info_resp.status(), StatusCode::OK);
+    let bh_info: serde_json::Value =
+        serde_json::from_slice(&bh_info_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    let bh_str = bh_info["blurhash"].as_str().unwrap();
+    assert!(bh_str.len() >= 20, "unexpected blurhash '{bh_str}'");
 }

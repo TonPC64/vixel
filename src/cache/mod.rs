@@ -233,6 +233,7 @@ fn format_to_u8(fmt: ResolvedFormat) -> u8 {
         ResolvedFormat::Avif => 4,
         ResolvedFormat::Gif => 5,
         ResolvedFormat::Tiff => 6,
+        ResolvedFormat::Blurhash => 7,
     }
 }
 
@@ -244,6 +245,7 @@ fn u8_to_format(b: u8) -> Option<ResolvedFormat> {
         4 => Some(ResolvedFormat::Avif),
         5 => Some(ResolvedFormat::Gif),
         6 => Some(ResolvedFormat::Tiff),
+        7 => Some(ResolvedFormat::Blurhash),
         _ => None,
     }
 }

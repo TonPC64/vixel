@@ -1,6 +1,7 @@
 use crate::engine::buffer::{ChannelLayout, PixelBuffer, encode_with_scratch};
 use crate::engine::color::EncodeMetadata;
-use crate::engine::ops::ResolvedFormat;
+use crate::engine::ops::{FitMode, Gravity, ResolvedFormat};
+use crate::engine::resize::{contain_dimensions, execute_resize};
 use crate::error::AppError;
 use bytes::Bytes;
 use image::codecs::gif::GifEncoder;
@@ -31,10 +32,21 @@ pub fn encode_buffer_with_options(
 }
 
 pub fn encode_buffer_full(
+    buf: PixelBuffer,
+    format: ResolvedFormat,
+    quality: u8,
+    lossless: bool,
+    metadata: Option<&EncodeMetadata>,
+) -> Result<Bytes, AppError> {
+    encode_buffer_with_plan(buf, format, quality, lossless, (4, 3), metadata)
+}
+
+pub fn encode_buffer_with_plan(
     mut buf: PixelBuffer,
     format: ResolvedFormat,
     quality: u8,
     lossless: bool,
+    blurhash_components: (u8, u8),
     metadata: Option<&EncodeMetadata>,
 ) -> Result<Bytes, AppError> {
     let quality = quality.clamp(1, 100);
@@ -186,6 +198,26 @@ pub fn encode_buffer_full(
                 .map_err(|e| AppError::Processing(format!("tiff encode error: {e}")))?;
             Ok(Bytes::from(cursor.into_inner()))
         }
+        ResolvedFormat::Blurhash => {
+            if buf.width > 32 || buf.height > 32 {
+                let (tw, th) = contain_dimensions(buf.width, buf.height, 32, 32, false);
+                buf = execute_resize(
+                    buf,
+                    Some(tw),
+                    Some(th),
+                    None,
+                    FitMode::Exact,
+                    Gravity::Center,
+                    false,
+                )?;
+            }
+            buf.ensure_rgba8();
+            let cx = u32::from(blurhash_components.0.clamp(1, 9));
+            let cy = u32::from(blurhash_components.1.clamp(1, 9));
+            let hash = blurhash::encode(cx, cy, buf.width, buf.height, &buf.data)
+                .map_err(|e| AppError::Processing(format!("blurhash encode error: {e}")))?;
+            Ok(Bytes::from(hash.into_bytes()))
+        }
     }
 }
 
@@ -297,5 +329,17 @@ mod tests {
         assert_eq!((dec_rgba.width(), dec_rgba.height()), (32, 32));
         assert_eq!(dec_rgba.get_pixel(0, 0)[3], 255);
         assert!((dec_rgba.get_pixel(1, 0)[3] as i16 - 64).abs() <= 4);
+    }
+
+    #[test]
+    fn blurhash_encode_produces_valid_hash_from_large_buffer() {
+        let buf = gradient_rgb(128, 96);
+        let out = encode_buffer_with_plan(buf, ResolvedFormat::Blurhash, 80, false, (4, 3), None)
+            .unwrap();
+        let hash = std::str::from_utf8(&out).unwrap();
+        assert!(hash.len() >= 6, "unexpectedly short blurhash '{hash}'");
+        // Verify blurhash decodes back cleanly
+        let decoded = blurhash::decode(hash, 32, 24, 1.0).unwrap();
+        assert_eq!(decoded.len(), 32 * 24 * 4);
     }
 }

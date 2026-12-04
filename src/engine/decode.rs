@@ -64,6 +64,8 @@ pub struct ImageInfo {
     pub has_alpha: bool,
     pub channels: u8,
     pub orientation: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blurhash: Option<String>,
 }
 
 impl From<ImageMetadata> for ImageInfo {
@@ -76,6 +78,7 @@ impl From<ImageMetadata> for ImageInfo {
             has_alpha: meta.has_alpha,
             channels: meta.channels,
             orientation: meta.orientation,
+            blurhash: None,
         }
     }
 }
@@ -232,7 +235,8 @@ fn sniff_color_info(bytes: &[u8], format: ResolvedFormat) -> (u8, bool, &'static
         ResolvedFormat::Webp
         | ResolvedFormat::Gif
         | ResolvedFormat::Tiff
-        | ResolvedFormat::Avif => (4, true, inspected_space),
+        | ResolvedFormat::Avif
+        | ResolvedFormat::Blurhash => (4, true, inspected_space),
     }
 }
 

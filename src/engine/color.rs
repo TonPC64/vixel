@@ -104,7 +104,7 @@ pub fn inspect_color_and_metadata(
                 }
             }
         }
-        ResolvedFormat::Avif => {}
+        ResolvedFormat::Avif | ResolvedFormat::Blurhash => {}
     }
 
     if let Some(ref icc) = out.icc_profile {

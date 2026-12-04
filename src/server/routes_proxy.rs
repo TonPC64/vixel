@@ -161,6 +161,18 @@ pub fn parse_proxy_options(
                 req.strip_metadata = false;
                 continue;
             }
+            "lqip" => {
+                if !has_resize {
+                    width = Some(32);
+                    height = Some(32);
+                    fit = FitMode::Contain;
+                    has_resize = true;
+                }
+                if req.quality.is_none() {
+                    req.quality = Some(40);
+                }
+                continue;
+            }
             "raw" => continue,
             _ => {}
         }
@@ -187,6 +199,28 @@ pub fn parse_proxy_options(
                 )));
             }
             gravity = Gravity::focal_point(x, y);
+            continue;
+        }
+
+        // BlurHash with custom component grid: `blurhash:4x3` (1..=9)
+        if let Some(bh_spec) = lower.strip_prefix("blurhash:") {
+            let Some((xs, ys)) = bh_spec.split_once('x') else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid blurhash components '{token}' (expected blurhash:<x>x<y>)"
+                )));
+            };
+            let (Ok(cx), Ok(cy)) = (xs.parse::<u8>(), ys.parse::<u8>()) else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid blurhash components in '{token}'"
+                )));
+            };
+            if !(1..=9).contains(&cx) || !(1..=9).contains(&cy) {
+                return Err(AppError::BadRequest(format!(
+                    "blurhash components in '{token}' must be between 1 and 9"
+                )));
+            }
+            req.output_format = OutputFormat::Blurhash;
+            req.blurhash_components = Some((cx, cy));
             continue;
         }
 
@@ -482,6 +516,26 @@ mod tests {
             }
         );
         assert!(parse_proxy_options("200x200,fp:1.5:0.2", &presets).is_err());
+
+        let bh = parse_proxy_options("blurhash:5x4", &presets).unwrap();
+        assert_eq!(bh.output_format, OutputFormat::Blurhash);
+        assert_eq!(bh.blurhash_components, Some((5, 4)));
+        assert!(parse_proxy_options("blurhash:10x3", &presets).is_err());
+
+        let lqip = parse_proxy_options("lqip,webp", &presets).unwrap();
+        assert_eq!(lqip.output_format, OutputFormat::Webp);
+        assert_eq!(lqip.quality, Some(40));
+        assert_eq!(
+            lqip.ops[0],
+            Operation::Resize {
+                width: Some(32),
+                height: Some(32),
+                scale: None,
+                fit: FitMode::Contain,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }
+        );
 
         assert!(parse_proxy_options("unknown_token", &presets).is_err());
     }

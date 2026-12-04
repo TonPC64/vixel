@@ -211,6 +211,7 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         output_format: out_fmt,
         quality,
         lossless,
+        blurhash_components: None,
         strip_metadata: !keep_metadata,
         auto_orient: true,
     };

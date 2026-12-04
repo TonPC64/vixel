@@ -14,7 +14,7 @@ use crate::config::AppConfig;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::decode::sniff_header;
 use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels};
-use crate::engine::encode::encode_buffer_full;
+use crate::engine::encode::encode_buffer_with_plan;
 use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
@@ -268,6 +268,7 @@ pub(crate) fn resolve_target_format(
         OutputFormat::Avif => ResolvedFormat::Avif,
         OutputFormat::Gif => ResolvedFormat::Gif,
         OutputFormat::Tiff => ResolvedFormat::Tiff,
+        OutputFormat::Blurhash => ResolvedFormat::Blurhash,
     }
 }
 
@@ -432,11 +433,12 @@ pub(crate) fn run_pipeline_sync_with_overlays(
         None
     };
 
-    let encoded = encode_buffer_full(
+    let encoded = encode_buffer_with_plan(
         buf,
         plan.target_format,
         plan.quality,
         plan.lossless,
+        plan.blurhash_components,
         preserved_meta.as_ref(),
     )?;
 

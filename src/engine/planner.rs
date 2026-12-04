@@ -11,6 +11,7 @@ pub struct ExecutionPlan {
     pub target_format: ResolvedFormat,
     pub quality: u8,
     pub lossless: bool,
+    pub blurhash_components: (u8, u8),
 }
 
 pub fn build_plan(
@@ -60,6 +61,17 @@ pub fn build_plan(
                 idct_scale_hint = Some((req_w, req_h));
             }
         }
+    } else if negotiated_format == ResolvedFormat::Blurhash
+        && meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg)
+        && !req
+            .ops
+            .iter()
+            .any(|op| matches!(op, Operation::Extract { .. }))
+        && meta.width >= 64
+        && meta.height >= 64
+    {
+        // BlurHash only needs <= 32x32 samples, so shrink-on-decode via 1/8 IDCT!
+        idct_scale_hint = Some((32, 32));
     }
 
     // Estimate decoded source buffer size after IDCT scaling
@@ -97,6 +109,8 @@ pub fn build_plan(
     let estimated_peak_bytes = (src_buf_bytes + dst_buf_bytes + max_overlay_bytes).max(512 * 1024);
 
     let quality = req.quality.unwrap_or(default_quality).clamp(1, 100);
+    let (bh_x, bh_y) = req.blurhash_components.unwrap_or((4, 3));
+    let blurhash_components = (bh_x.clamp(1, 9), bh_y.clamp(1, 9));
 
     ExecutionPlan {
         idct_scale_hint,
@@ -105,6 +119,7 @@ pub fn build_plan(
         target_format: negotiated_format,
         quality,
         lossless: req.lossless,
+        blurhash_components,
     }
 }
 
@@ -179,6 +194,7 @@ mod tests {
             output_format: OutputFormat::Jpeg,
             quality: Some(80),
             lossless: false,
+            blurhash_components: None,
             strip_metadata: true,
             auto_orient: true,
         };
@@ -222,5 +238,24 @@ mod tests {
         };
         let plan = build_plan(&meta, &req, ResolvedFormat::Jpeg, 82);
         assert_eq!(plan.idct_scale_hint, None);
+    }
+
+    #[test]
+    fn test_planner_uses_idct_hint_for_blurhash() {
+        let meta = ImageMetadata {
+            width: 4000,
+            height: 3000,
+            format: InputFormat::Encodable(ResolvedFormat::Jpeg),
+            channels: 3,
+            has_alpha: false,
+            orientation: 1,
+            space: "srgb",
+        };
+        let req = TransformRequest {
+            output_format: OutputFormat::Blurhash,
+            ..Default::default()
+        };
+        let plan = build_plan(&meta, &req, ResolvedFormat::Blurhash, 82);
+        assert_eq!(plan.idct_scale_hint, Some((32, 32)));
     }
 }

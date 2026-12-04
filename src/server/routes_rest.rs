@@ -57,6 +57,7 @@ pub struct RestParams {
     pub rgb: Option<String>,
     pub stripmeta: Option<bool>,
     pub nocache: Option<bool>,
+    pub blurhash: Option<bool>,
     pub operations: Option<String>,
 }
 
@@ -98,6 +99,7 @@ action_handler!(handle_grayscale, "grayscale");
 action_handler!(handle_watermark, "watermark");
 action_handler!(handle_watermark_image, "watermarkimage");
 action_handler!(handle_convert, "convert");
+action_handler!(handle_blurhash, "blurhash");
 action_handler!(handle_pipeline, "pipeline");
 
 pub async fn handle_info(
@@ -110,7 +112,16 @@ pub async fn handle_info(
     state.security.verify_api_key(&headers)?;
     let source = resolve_rest_source(&state, &method, &headers, &params, body).await?;
     let bytes = state.sources.fetch(&source).await?;
-    Ok(Json(state.engine.inspect(&bytes)?.into()))
+    let mut info: InfoResponse = state.engine.inspect(&bytes)?.into();
+    if params.blurhash.unwrap_or(false) {
+        let req = TransformRequest {
+            output_format: OutputFormat::Blurhash,
+            ..Default::default()
+        };
+        let out = state.engine.execute(bytes, req, None).await?;
+        info.blurhash = String::from_utf8(out.bytes.to_vec()).ok();
+    }
+    Ok(Json(info))
 }
 
 async fn execute_rest_action(
@@ -220,9 +231,15 @@ fn build_transform_from_action(
         output_format: parse_format_param(params.r#type.as_deref())?,
         quality: params.quality,
         lossless: params.lossless.unwrap_or(false),
+        blurhash_components: None,
         strip_metadata: params.stripmeta.unwrap_or(true),
         auto_orient: true,
     };
+
+    if action == "blurhash" {
+        req.output_format = OutputFormat::Blurhash;
+        return Ok(req);
+    }
 
     if action == "pipeline" {
         let raw_ops = params.operations.as_deref().ok_or_else(|| {
@@ -380,7 +397,7 @@ fn single_action_to_op(
             }))
         }
         "watermarkimage" => build_watermark_image_op(p, gravity, presets),
-        "convert" => Ok(None),
+        "convert" | "blurhash" => Ok(None),
         other => Err(AppError::BadRequest(format!(
             "unsupported operation '{other}'"
         ))),
