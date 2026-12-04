@@ -13,11 +13,7 @@ use crate::engine::{ImageEngine, OverlayMap, watermark};
 use crate::error::AppError;
 use crate::server::auth::SecurityGuard;
 use crate::source::SourceResolver;
-use axum::{
-    Router,
-    extract::DefaultBodyLimit,
-    routing::{get, post},
-};
+use axum::{Router, extract::DefaultBodyLimit, routing::get};
 use metrics_exporter_prometheus::PrometheusHandle;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -91,7 +87,9 @@ impl AppState {
                         watermark::decode_overlay_bytes(&bytes, max_dim, max_px, budget)
                     })
                     .await
-                    .map_err(|e| AppError::Internal(format!("watermark decode task panicked: {e}")))??;
+                    .map_err(|e| {
+                        AppError::Internal(format!("watermark decode task panicked: {e}"))
+                    })??;
                     Ok::<_, AppError>(Arc::new(decoded))
                 })
                 .await

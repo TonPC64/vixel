@@ -11,9 +11,9 @@ pub mod watermark;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::config::AppConfig;
-use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::decode::sniff_header;
+use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels};
 use crate::engine::encode::encode_buffer_full;
 use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
@@ -271,6 +271,7 @@ pub(crate) fn resolve_target_format(
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn run_pipeline_pixels(
     src_bytes: &[u8],
     meta: &ImageMetadata,
@@ -386,7 +387,7 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
     Ok(buf)
 }
 
-#[allow(dead_code)]
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn run_pipeline_sync(
     src_bytes: &[u8],
     meta: &ImageMetadata,
@@ -406,22 +407,14 @@ pub(crate) fn run_pipeline_sync_with_overlays(
     max_alloc_bytes: u64,
     overlays: &OverlayMap,
 ) -> Result<TransformOutput, AppError> {
-    let buf = run_pipeline_pixels_with_overlays(
-        src_bytes,
-        meta,
-        req,
-        plan,
-        max_alloc_bytes,
-        overlays,
-    )?;
+    let buf =
+        run_pipeline_pixels_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, overlays)?;
     let final_w = buf.width;
     let final_h = buf.height;
 
     let preserved_meta = if !req.strip_metadata {
         let src_meta = match meta.format {
-            InputFormat::Encodable(fmt) => {
-                color::inspect_color_and_metadata(src_bytes, fmt, true)
-            }
+            InputFormat::Encodable(fmt) => color::inspect_color_and_metadata(src_bytes, fmt, true),
             InputFormat::Heic | InputFormat::Heif => {
                 color::inspect_heif_color_and_metadata(src_bytes, true)
             }

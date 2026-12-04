@@ -90,9 +90,7 @@ pub fn encode_buffer_full(
                 let mut enc =
                     PngEncoder::new_with_quality(out, CompressionType::Fast, PngFilter::Adaptive);
                 if let Some(meta) = metadata {
-                    if is_rgb
-                        && let Some(ref icc) = meta.icc_profile
-                    {
+                    if is_rgb && let Some(ref icc) = meta.icc_profile {
                         let _ = enc.set_icc_profile(icc.clone());
                     }
                     if let Some(ref exif) = meta.exif {
@@ -110,9 +108,7 @@ pub fn encode_buffer_full(
                 encode_with_scratch(est_cap, |out| {
                     let mut enc = WebPEncoder::new_lossless(out);
                     if let Some(meta) = metadata {
-                        if is_rgb
-                            && let Some(ref icc) = meta.icc_profile
-                        {
+                        if is_rgb && let Some(ref icc) = meta.icc_profile {
                             let _ = enc.set_icc_profile(icc.clone());
                         }
                         if let Some(ref exif) = meta.exif {

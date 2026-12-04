@@ -269,8 +269,7 @@ pub fn decode_pixels(
             })
             .and_then(|_| {
                 try_decode_progressive_jpeg(bytes, meta, idct_scale_hint, max_alloc_bytes)
-            })
-        {
+            }) {
             buf
         } else if let Some((req_w, req_h)) = idct_scale_hint {
             header.map_err(|e| AppError::Processing(format!("jpeg header error: {e}")))?;

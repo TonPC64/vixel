@@ -78,9 +78,7 @@ pub fn inspect_color_and_metadata(
             let (cicp, has_iccp, exif) = scan_png_ancillary_chunks(bytes, want_exif);
             out.cicp = cicp;
             out.exif = exif;
-            if has_iccp
-                && let Ok(dec) = image::codecs::png::PngDecoder::new(Cursor::new(bytes))
-            {
+            if has_iccp && let Ok(dec) = image::codecs::png::PngDecoder::new(Cursor::new(bytes)) {
                 let mut dec = dec;
                 if let Ok(Some(icc)) = dec.icc_profile()
                     && icc.len() <= MAX_ICC_BYTES
@@ -280,7 +278,9 @@ pub fn prepare_preserved_metadata(
 
     let icc_profile = if converted_to_srgb {
         canonical_srgb_icc_bytes()
-    } else if let Some(ref orig_icc) = src.icc_profile {
+    } else if src.space == "srgb"
+        && let Some(ref orig_icc) = src.icc_profile
+    {
         Some(orig_icc.clone())
     } else if src.cicp.is_some() {
         canonical_srgb_icc_bytes()
@@ -373,8 +373,7 @@ fn is_effectively_srgb(profile: &ColorProfile) -> bool {
     {
         return false;
     }
-    let srgb_mat =
-        ColorProfile::colorants_matrix(moxcms::WHITE_POINT_D65, ColorPrimaries::BT_709);
+    let srgb_mat = ColorProfile::colorants_matrix(moxcms::WHITE_POINT_D65, ColorPrimaries::BT_709);
     if !matrix_close(&profile.colorant_matrix(), &srgb_mat, 0.008) {
         return false;
     }
@@ -552,11 +551,7 @@ fn scan_png_ancillary_chunks(
             b"eXIf" if want_exif && exif.is_none() && len <= MAX_EXIF_BYTES => {
                 exif = Some(data.to_vec());
             }
-            b"IDAT" | b"IEND" => {
-                if !want_exif || chunk_type == b"IEND" {
-                    break;
-                }
-            }
+            b"IDAT" | b"IEND" if !want_exif || chunk_type == b"IEND" => break,
             _ => {}
         }
 
@@ -649,7 +644,8 @@ mod tests {
         assert_eq!(classify_icc_slice(&srgb_icc), Some("srgb"));
 
         // Already-sRGB ICC skips pixel conversion
-        let mut srgb_buf = PixelBuffer::new(2, 1, ChannelLayout::Rgb8, vec![220, 40, 30, 30, 200, 60]);
+        let mut srgb_buf =
+            PixelBuffer::new(2, 1, ChannelLayout::Rgb8, vec![220, 40, 30, 30, 200, 60]);
         let before = srgb_buf.data.clone();
         assert!(!convert_pixels_to_srgb_inplace(
             &mut srgb_buf,

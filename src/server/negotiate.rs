@@ -260,7 +260,10 @@ mod tests {
         assert_eq!(negotiate_auto_format(&h, true, true), None);
 
         // Wildcard-only Accept (e.g. curl or legacy browser) stays on origin format
-        h.insert(header::ACCEPT, "image/png, image/*;q=0.8, */*;q=0.5".parse().unwrap());
+        h.insert(
+            header::ACCEPT,
+            "image/png, image/*;q=0.8, */*;q=0.5".parse().unwrap(),
+        );
         assert_eq!(negotiate_auto_format(&h, true, true), None);
     }
 

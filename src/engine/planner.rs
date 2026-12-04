@@ -94,8 +94,7 @@ pub fn build_plan(
         .max()
         .unwrap_or(0);
     // Floor at 512 KiB, sum of source + destination + temporary resized watermark buffers
-    let estimated_peak_bytes =
-        (src_buf_bytes + dst_buf_bytes + max_overlay_bytes).max(512 * 1024);
+    let estimated_peak_bytes = (src_buf_bytes + dst_buf_bytes + max_overlay_bytes).max(512 * 1024);
 
     let quality = req.quality.unwrap_or(default_quality).clamp(1, 100);
 

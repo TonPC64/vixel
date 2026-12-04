@@ -220,9 +220,17 @@ pub fn parse_proxy_options(
             }
 
             let wm_opacity = match parts.next().filter(|s| !s.is_empty()) {
-                Some(s) => s.parse::<f32>().map_err(|_| {
-                    AppError::BadRequest(format!("invalid watermark opacity '{s}'"))
-                })?,
+                Some(s) => {
+                    let v = s.parse::<f32>().map_err(|_| {
+                        AppError::BadRequest(format!("invalid watermark opacity '{s}'"))
+                    })?;
+                    if !v.is_finite() || !(0.0..=1.0).contains(&v) {
+                        return Err(AppError::BadRequest(format!(
+                            "watermark opacity '{s}' must be between 0.0 and 1.0"
+                        )));
+                    }
+                    v
+                }
                 None => preset.opacity,
             };
             let wm_gravity = match parts.next().filter(|s| !s.is_empty()) {
@@ -242,9 +250,17 @@ pub fn parse_proxy_options(
                 None => preset.y_offset,
             };
             let wm_scale = match parts.next().filter(|s| !s.is_empty()) {
-                Some(s) => s
-                    .parse::<f32>()
-                    .map_err(|_| AppError::BadRequest(format!("invalid watermark scale '{s}'")))?,
+                Some(s) => {
+                    let v = s.parse::<f32>().map_err(|_| {
+                        AppError::BadRequest(format!("invalid watermark scale '{s}'"))
+                    })?;
+                    if !v.is_finite() || !(0.01..=1.0).contains(&v) {
+                        return Err(AppError::BadRequest(format!(
+                            "watermark scale '{s}' must be between 0.01 and 1.0"
+                        )));
+                    }
+                    v
+                }
                 None => preset.scale,
             };
 

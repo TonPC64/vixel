@@ -366,7 +366,9 @@ fn single_action_to_op(
                 return build_watermark_image_op(p, gravity, presets);
             }
             let text = p.text.clone().ok_or_else(|| {
-                AppError::BadRequest("watermark requires 'text', 'image', or 'preset' parameter".into())
+                AppError::BadRequest(
+                    "watermark requires 'text', 'image', or 'preset' parameter".into(),
+                )
             })?;
             let color = parse_rgb_param(p.rgb.as_deref());
             Ok(Some(Operation::WatermarkText {

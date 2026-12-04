@@ -230,7 +230,15 @@ pub fn apply_image_watermark(
     x_offset_pct: f32,
     y_offset_pct: f32,
 ) -> Result<(), AppError> {
-    if buf.width < 4 || buf.height < 4 || overlay.width == 0 || overlay.height == 0 {
+    if buf.width < 4
+        || buf.height < 4
+        || overlay.width == 0
+        || overlay.height == 0
+        || !opacity.is_finite()
+        || !scale.is_finite()
+        || !x_offset_pct.is_finite()
+        || !y_offset_pct.is_finite()
+    {
         return Ok(());
     }
     let opacity = opacity.clamp(0.01, 1.0);
@@ -238,8 +246,7 @@ pub fn apply_image_watermark(
 
     let max_wm_w = ((buf.width as f32) * scale_ratio).round().max(1.0) as u32;
     let max_wm_h = buf.height;
-    let (wm_w, wm_h) =
-        contain_dimensions(overlay.width, overlay.height, max_wm_w, max_wm_h, true);
+    let (wm_w, wm_h) = contain_dimensions(overlay.width, overlay.height, max_wm_w, max_wm_h, true);
 
     let scaled: Cow<'_, PixelBuffer> = if wm_w == overlay.width && wm_h == overlay.height {
         Cow::Borrowed(overlay)
@@ -609,7 +616,8 @@ mod tests {
         );
 
         // Porter-Duff over transparent RGBA canvas preserves straight-alpha color without dark halo
-        let mut trans_canvas = PixelBuffer::new(40, 40, ChannelLayout::Rgba8, vec![0u8; 40 * 40 * 4]);
+        let mut trans_canvas =
+            PixelBuffer::new(40, 40, ChannelLayout::Rgba8, vec![0u8; 40 * 40 * 4]);
         apply_image_watermark(
             &mut trans_canvas,
             &logo,
