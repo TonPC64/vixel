@@ -63,6 +63,9 @@ struct ProcessArgs {
     /// Use lossless compression when supported by the target format (e.g. WebP VP8L)
     #[arg(long)]
     lossless: bool,
+    /// Preserve embedded EXIF and ICC profile metadata in output
+    #[arg(long)]
+    keep_metadata: bool,
     /// Explicit format override: jpeg, png, webp, avif, gif, tiff
     #[arg(short, long)]
     format: Option<String>,
@@ -107,6 +110,7 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         fit,
         quality,
         lossless,
+        keep_metadata,
         format,
         rotate,
         blur,
@@ -179,7 +183,7 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         output_format: out_fmt,
         quality,
         lossless,
-        strip_metadata: true,
+        strip_metadata: !keep_metadata,
         auto_orient: true,
     };
 

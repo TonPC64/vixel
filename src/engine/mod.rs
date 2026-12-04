@@ -1,4 +1,5 @@
 pub mod buffer;
+pub mod color;
 pub mod decode;
 pub mod encode;
 pub mod filter;
@@ -10,10 +11,10 @@ pub mod watermark;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::config::AppConfig;
-use crate::engine::decode::{ImageMetadata, decode_pixels};
+use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::engine::decode::{InputFormat, sniff_header};
-use crate::engine::encode::encode_buffer_with_options;
+use crate::engine::decode::sniff_header;
+use crate::engine::encode::encode_buffer_full;
 use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
@@ -296,8 +297,36 @@ pub(crate) fn run_pipeline_sync(
     let buf = run_pipeline_pixels(src_bytes, meta, req, plan, max_alloc_bytes)?;
     let final_w = buf.width;
     let final_h = buf.height;
-    let encoded =
-        encode_buffer_with_options(buf, plan.target_format, plan.quality, plan.lossless)?;
+
+    let preserved_meta = if !req.strip_metadata {
+        let src_meta = match meta.format {
+            InputFormat::Encodable(fmt) => {
+                color::inspect_color_and_metadata(src_bytes, fmt, true)
+            }
+            InputFormat::Heic | InputFormat::Heif => {
+                color::inspect_heif_color_and_metadata(src_bytes, true)
+            }
+        };
+        let converted_to_srgb = !matches!(meta.space, "srgb" | "b-w");
+        let orientation_applied = plan.apply_exif_before_ops
+            || (meta.orientation > 1
+                && req.ops.iter().any(|op| matches!(op, Operation::AutoRotate)));
+        Some(color::prepare_preserved_metadata(
+            &src_meta,
+            converted_to_srgb,
+            orientation_applied,
+        ))
+    } else {
+        None
+    };
+
+    let encoded = encode_buffer_full(
+        buf,
+        plan.target_format,
+        plan.quality,
+        plan.lossless,
+        preserved_meta.as_ref(),
+    )?;
 
     Ok(TransformOutput {
         bytes: encoded,

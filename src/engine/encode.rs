@@ -1,4 +1,5 @@
 use crate::engine::buffer::{ChannelLayout, PixelBuffer, encode_with_scratch};
+use crate::engine::color::EncodeMetadata;
 use crate::engine::ops::ResolvedFormat;
 use crate::error::AppError;
 use bytes::Bytes;
@@ -17,14 +18,24 @@ pub fn encode_buffer(
     format: ResolvedFormat,
     quality: u8,
 ) -> Result<Bytes, AppError> {
-    encode_buffer_with_options(buf, format, quality, false)
+    encode_buffer_full(buf, format, quality, false, None)
 }
 
 pub fn encode_buffer_with_options(
+    buf: PixelBuffer,
+    format: ResolvedFormat,
+    quality: u8,
+    lossless: bool,
+) -> Result<Bytes, AppError> {
+    encode_buffer_full(buf, format, quality, lossless, None)
+}
+
+pub fn encode_buffer_full(
     mut buf: PixelBuffer,
     format: ResolvedFormat,
     quality: u8,
     lossless: bool,
+    metadata: Option<&EncodeMetadata>,
 ) -> Result<Bytes, AppError> {
     let quality = quality.clamp(1, 100);
     let est_cap = (buf.byte_len() / 4).clamp(4096, 4 * 1024 * 1024);
@@ -53,15 +64,41 @@ pub fn encode_buffer_with_options(
                 } else {
                     enc.set_sampling_factor(SamplingFactor::F_1_1);
                 }
+                if let Some(meta) = metadata {
+                    if color_type == JpegColor::Rgb
+                        && let Some(ref icc) = meta.icc_profile
+                    {
+                        let _ = enc.add_icc_profile(icc);
+                    }
+                    if let Some(ref exif) = meta.exif {
+                        let mut app1 = Vec::with_capacity(6 + exif.len());
+                        app1.extend_from_slice(b"Exif\0\0");
+                        app1.extend_from_slice(exif);
+                        if app1.len() <= 65_533 {
+                            let _ = enc.add_app_segment(1, app1);
+                        }
+                    }
+                }
                 enc.encode(&buf.data, w, h, color_type)
                     .map_err(|e| AppError::Processing(format!("jpeg encode error: {e}")))
             })
         }
         ResolvedFormat::Png => {
             let color_type = to_extended_color_type(buf.layout);
+            let is_rgb = matches!(buf.layout, ChannelLayout::Rgb8 | ChannelLayout::Rgba8);
             encode_with_scratch(est_cap, |out| {
-                let enc =
+                let mut enc =
                     PngEncoder::new_with_quality(out, CompressionType::Fast, PngFilter::Adaptive);
+                if let Some(meta) = metadata {
+                    if is_rgb
+                        && let Some(ref icc) = meta.icc_profile
+                    {
+                        let _ = enc.set_icc_profile(icc.clone());
+                    }
+                    if let Some(ref exif) = meta.exif {
+                        let _ = enc.set_exif_metadata(exif.clone());
+                    }
+                }
                 enc.write_image(&buf.data, buf.width, buf.height, color_type)
                     .map_err(|e| AppError::Processing(format!("png encode error: {e}")))
             })
@@ -69,8 +106,19 @@ pub fn encode_buffer_with_options(
         ResolvedFormat::Webp => {
             if lossless {
                 let color_type = to_extended_color_type(buf.layout);
+                let is_rgb = matches!(buf.layout, ChannelLayout::Rgb8 | ChannelLayout::Rgba8);
                 encode_with_scratch(est_cap, |out| {
-                    let enc = WebPEncoder::new_lossless(out);
+                    let mut enc = WebPEncoder::new_lossless(out);
+                    if let Some(meta) = metadata {
+                        if is_rgb
+                            && let Some(ref icc) = meta.icc_profile
+                        {
+                            let _ = enc.set_icc_profile(icc.clone());
+                        }
+                        if let Some(ref exif) = meta.exif {
+                            let _ = enc.set_exif_metadata(exif.clone());
+                        }
+                    }
                     enc.write_image(&buf.data, buf.width, buf.height, color_type)
                         .map_err(|e| AppError::Processing(format!("webp encode error: {e}")))
                 })
@@ -78,7 +126,15 @@ pub fn encode_buffer_with_options(
                 buf.ensure_rgb_or_rgba();
                 let mut cfg = webp_lossy::Config::new(f32::from(quality)).with_method(4);
                 cfg.alpha_quality = quality;
-                let enc = webp_lossy::Encoder::new(cfg);
+                let mut enc = webp_lossy::Encoder::new(cfg);
+                if let Some(meta) = metadata {
+                    if let Some(ref icc) = meta.icc_profile {
+                        enc.set_icc_profile(icc.clone());
+                    }
+                    if let Some(ref exif) = meta.exif {
+                        enc.set_exif(exif.clone());
+                    }
+                }
                 let encoded = match buf.layout {
                     ChannelLayout::Rgb8 => enc.encode_rgb(buf.width, buf.height, &buf.data),
                     ChannelLayout::Rgba8 => enc.encode_rgba(buf.width, buf.height, &buf.data),

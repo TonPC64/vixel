@@ -1,4 +1,5 @@
 use crate::engine::buffer::{ChannelLayout, PixelBuffer};
+use crate::engine::color;
 use crate::engine::ops::ResolvedFormat;
 use crate::error::AppError;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
@@ -112,6 +113,7 @@ pub fn sniff_header(
             ));
         }
         validate_dimensions(info.width, info.height, max_dimension, max_pixels)?;
+        let heif_color = color::inspect_heif_color_and_metadata(bytes, false);
         // The decoder applies HEIF container transforms and reports display dimensions.
         return Ok(ImageMetadata {
             width: info.width,
@@ -120,7 +122,7 @@ pub fn sniff_header(
             channels: 3 + u8::from(info.has_alpha),
             has_alpha: info.has_alpha,
             orientation: 1,
-            space: "srgb",
+            space: heif_color.space,
         });
     }
 
@@ -197,6 +199,7 @@ fn map_image_format(fmt: ImageFormat) -> Result<ResolvedFormat, AppError> {
 }
 
 fn sniff_color_info(bytes: &[u8], format: ResolvedFormat) -> (u8, bool, &'static str) {
+    let inspected_space = color::inspect_color_and_metadata(bytes, format, false).space;
     match format {
         ResolvedFormat::Jpeg => {
             let mut dec = jpeg_decoder::Decoder::new(Cursor::new(bytes));
@@ -208,28 +211,28 @@ fn sniff_color_info(bytes: &[u8], format: ResolvedFormat) -> (u8, bool, &'static
                         (1, false, "b-w")
                     }
                     jpeg_decoder::PixelFormat::CMYK32 => (3, false, "cmyk"),
-                    _ => (3, false, "srgb"),
+                    _ => (3, false, inspected_space),
                 };
             }
-            (3, false, "srgb")
+            (3, false, inspected_space)
         }
         ResolvedFormat::Png => {
             // PNG IHDR byte 25 is color_type: 0=Gray, 2=RGB, 3=Indexed, 4=GrayAlpha, 6=RGBA
             if bytes.len() >= 29 && &bytes[12..16] == b"IHDR" {
                 return match bytes[25] {
                     0 => (1, false, "b-w"),
-                    2 => (3, false, "srgb"),
+                    2 => (3, false, inspected_space),
                     4 => (2, true, "b-w"),
-                    6 => (4, true, "srgb"),
-                    _ => (4, true, "srgb"),
+                    6 => (4, true, inspected_space),
+                    _ => (4, true, inspected_space),
                 };
             }
-            (4, true, "srgb")
+            (4, true, inspected_space)
         }
-        ResolvedFormat::Webp => (4, true, "srgb"),
-        ResolvedFormat::Gif => (4, true, "srgb"),
-        ResolvedFormat::Tiff => (4, true, "srgb"),
-        ResolvedFormat::Avif => (4, true, "srgb"),
+        ResolvedFormat::Webp
+        | ResolvedFormat::Gif
+        | ResolvedFormat::Tiff
+        | ResolvedFormat::Avif => (4, true, inspected_space),
     }
 }
 
@@ -257,7 +260,7 @@ pub fn decode_pixels(
     if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
         let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
         let header = decoder.read_info();
-        if let Some(buf) = decoder
+        let mut buf = if let Some(buf) = decoder
             .info()
             .filter(|info| {
                 header.is_ok()
@@ -268,13 +271,15 @@ pub fn decode_pixels(
                 try_decode_progressive_jpeg(bytes, meta, idct_scale_hint, max_alloc_bytes)
             })
         {
-            return Ok(buf);
-        }
-        if let Some((req_w, req_h)) = idct_scale_hint {
+            buf
+        } else if let Some((req_w, req_h)) = idct_scale_hint {
             header.map_err(|e| AppError::Processing(format!("jpeg header error: {e}")))?;
-            return decode_jpeg_scaled_idct(decoder, req_w, req_h);
-        }
-        return decode_jpeg_simd(bytes, meta.channels == 1);
+            decode_jpeg_scaled_idct(decoder, req_w, req_h)?
+        } else {
+            decode_jpeg_simd(bytes, meta.channels == 1)?
+        };
+        apply_source_color_transform(&mut buf, bytes, ResolvedFormat::Jpeg, meta.space);
+        return Ok(buf);
     }
 
     if meta.format.is_heif() {
@@ -286,7 +291,8 @@ pub fn decode_pixels(
         }
         let options = heifer::Options::new()
             .with_max_threads(1)
-            .with_max_pixels(max_pixels);
+            .with_max_pixels(max_pixels)
+            .with_fallback_to_coded_color(true);
         let image = heifer::decode_srgb_rgba8(bytes, &options)
             .map_err(|e| AppError::Processing(format!("HEIF decode failed: {e}")))?;
         return Ok(PixelBuffer::new(
@@ -309,7 +315,31 @@ pub fn decode_pixels(
         .decode()
         .map_err(|e| AppError::Processing(format!("decode failed: {e}")))?;
 
-    Ok(dynamic_image_to_native_buffer(dyn_img))
+    let mut buf = dynamic_image_to_native_buffer(dyn_img);
+    if let InputFormat::Encodable(fmt) = meta.format {
+        apply_source_color_transform(&mut buf, bytes, fmt, meta.space);
+    }
+    Ok(buf)
+}
+
+fn apply_source_color_transform(
+    buf: &mut PixelBuffer,
+    bytes: &[u8],
+    format: ResolvedFormat,
+    sniffed_space: &'static str,
+) {
+    // Fast-path: standard sRGB images skip ICC extraction and moxcms LUT setup completely.
+    if sniffed_space == "srgb" {
+        return;
+    }
+    let src_color = color::inspect_color_and_metadata(bytes, format, false);
+    if src_color.icc_profile.is_some() || src_color.cicp.is_some() {
+        color::convert_pixels_to_srgb_inplace(
+            buf,
+            src_color.icc_profile.as_deref(),
+            src_color.cicp,
+        );
+    }
 }
 
 fn try_decode_progressive_jpeg(

@@ -156,6 +156,10 @@ pub fn parse_proxy_options(
                 req.lossless = true;
                 continue;
             }
+            "keepmeta" | "metadata" => {
+                req.strip_metadata = false;
+                continue;
+            }
             "raw" => continue,
             _ => {}
         }

@@ -3639,6 +3639,7 @@ dependencies = [
  "metrics-exporter-prometheus",
  "mimalloc",
  "moka",
+ "moxcms",
  "opendal",
  "ravif",
  "reqwest",
