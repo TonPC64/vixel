@@ -18,6 +18,7 @@ pub enum InputFormat {
     Encodable(ResolvedFormat),
     Heic,
     Heif,
+    Svg,
 }
 
 impl InputFormat {
@@ -29,6 +30,7 @@ impl InputFormat {
         match self {
             Self::Encodable(format) => format,
             Self::Heic | Self::Heif => ResolvedFormat::Jpeg,
+            Self::Svg => ResolvedFormat::Png,
         }
     }
 }
@@ -39,6 +41,7 @@ impl From<InputFormat> for &'static str {
             InputFormat::Encodable(format) => format.as_str(),
             InputFormat::Heic => "heic",
             InputFormat::Heif => "heif",
+            InputFormat::Svg => "svg",
         }
     }
 }
@@ -126,6 +129,21 @@ pub fn sniff_header(
             has_alpha: info.has_alpha,
             orientation: 1,
             space: heif_color.space,
+        });
+    }
+
+    #[cfg(feature = "svg")]
+    if crate::engine::svg::looks_like_svg(bytes) {
+        let (width, height) = crate::engine::svg::sniff_svg_dimensions(bytes)?;
+        validate_dimensions(width, height, max_dimension, max_pixels)?;
+        return Ok(ImageMetadata {
+            width,
+            height,
+            format: InputFormat::Svg,
+            channels: 4,
+            has_alpha: true,
+            orientation: 1,
+            space: "srgb",
         });
     }
 
@@ -304,6 +322,11 @@ pub fn decode_pixels(
             ChannelLayout::Rgba8,
             image.data,
         ));
+    }
+
+    #[cfg(feature = "svg")]
+    if meta.format == InputFormat::Svg {
+        return crate::engine::svg::rasterize_svg(bytes, None, max_alloc_bytes);
     }
 
     let mut limits = Limits::default();

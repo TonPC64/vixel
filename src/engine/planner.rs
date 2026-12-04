@@ -1,11 +1,12 @@
 use crate::engine::decode::{HEIF_DECODE_BYTES_PER_PIXEL, ImageMetadata, InputFormat};
-use crate::engine::ops::{Operation, ResolvedFormat, TransformRequest};
+use crate::engine::ops::{FitMode, Operation, ResolvedFormat, TransformRequest};
 
 /// Execution plan produced before allocating pixel buffers.
 /// Computes JPEG IDCT shrink-on-decode hints and exact peak memory permit size.
 #[derive(Debug, Clone)]
 pub struct ExecutionPlan {
     pub idct_scale_hint: Option<(u16, u16)>,
+    pub svg_raster_size: Option<(u32, u32)>,
     pub estimated_peak_bytes: u64,
     pub apply_exif_before_ops: bool,
     pub target_format: ResolvedFormat,
@@ -26,12 +27,14 @@ pub fn build_plan(
     // Inspect the first geometric op: if the pipeline starts directly with a Resize (no prior Extract),
     // and the source is JPEG, we can safely shrink-on-decode via IDCT (1/2, 1/4, 1/8) with 2x Nyquist margin!
     let mut idct_scale_hint = None;
+    let mut svg_raster_size = None;
     let mut post_first_op_pixels = (oriented_w as u64) * (oriented_h as u64);
 
     if let Some(Operation::Resize {
         width,
         height,
         scale,
+        fit,
         enlarge,
         ..
     }) = req
@@ -43,7 +46,36 @@ pub fn build_plan(
             estimate_resize_dims(oriented_w, oriented_h, *width, *height, *scale, *enlarge);
         post_first_op_pixels = (dst_w as u64) * (dst_h as u64);
 
-        if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
+        if meta.format == InputFormat::Svg
+            && !req
+                .ops
+                .iter()
+                .any(|op| matches!(op, Operation::Extract { .. }))
+        {
+            // Rasterize vectors directly at target dimensions before any pixel resampling.
+            let raster_dims = match fit {
+                FitMode::Cover | FitMode::Smart => {
+                    let scale_w = f64::from(dst_w) / f64::from(oriented_w.max(1));
+                    let scale_h = f64::from(dst_h) / f64::from(oriented_h.max(1));
+                    let s = scale_w.max(scale_h);
+                    (
+                        ((f64::from(oriented_w) * s).round() as u32).max(dst_w),
+                        ((f64::from(oriented_h) * s).round() as u32).max(dst_h),
+                    )
+                }
+                FitMode::Contain => {
+                    let scale_w = f64::from(dst_w) / f64::from(oriented_w.max(1));
+                    let scale_h = f64::from(dst_h) / f64::from(oriented_h.max(1));
+                    let s = scale_w.min(scale_h);
+                    (
+                        ((f64::from(oriented_w) * s).round() as u32).max(1),
+                        ((f64::from(oriented_h) * s).round() as u32).max(1),
+                    )
+                }
+                FitMode::Exact => (dst_w, dst_h),
+            };
+            svg_raster_size = Some(raster_dims);
+        } else if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
             // Map target dimensions back to un-oriented JPEG grid if EXIF swaps axes
             let (raw_target_w, raw_target_h) = if apply_exif && matches!(meta.orientation, 5..=8) {
                 (dst_h, dst_w)
@@ -74,8 +106,10 @@ pub fn build_plan(
         idct_scale_hint = Some((32, 32));
     }
 
-    // Estimate decoded source buffer size after IDCT scaling
-    let decoded_pixels = if let Some((rw, rh)) = idct_scale_hint {
+    // Estimate decoded source buffer size after IDCT scaling or direct SVG rasterization
+    let decoded_pixels = if let Some((rw, rh)) = svg_raster_size {
+        u64::from(rw) * u64::from(rh)
+    } else if let Some((rw, rh)) = idct_scale_hint {
         // jpeg-decoder chooses 1/8, 1/4, or 1/2 >= (rw, rh); worst case is 2x requested hint
         let approx_w = (rw as u64 * 2).min(meta.width as u64);
         let approx_h = (rh as u64 * 2).min(meta.height as u64);
@@ -114,6 +148,7 @@ pub fn build_plan(
 
     ExecutionPlan {
         idct_scale_hint,
+        svg_raster_size,
         estimated_peak_bytes,
         apply_exif_before_ops: apply_exif,
         target_format: negotiated_format,

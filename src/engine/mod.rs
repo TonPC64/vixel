@@ -7,6 +7,8 @@ pub mod ops;
 pub mod planner;
 pub mod resize;
 pub mod smartcrop;
+#[cfg(feature = "svg")]
+pub mod svg;
 pub mod watermark;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -272,6 +274,26 @@ pub(crate) fn resolve_target_format(
     }
 }
 
+#[cfg(feature = "svg")]
+fn decode_svg_pixels(
+    src_bytes: &[u8],
+    target_size: Option<(u32, u32)>,
+    max_alloc_bytes: u64,
+) -> Result<buffer::PixelBuffer, AppError> {
+    svg::rasterize_svg(src_bytes, target_size, max_alloc_bytes)
+}
+
+#[cfg(not(feature = "svg"))]
+fn decode_svg_pixels(
+    _src_bytes: &[u8],
+    _target_size: Option<(u32, u32)>,
+    _max_alloc_bytes: u64,
+) -> Result<buffer::PixelBuffer, AppError> {
+    Err(AppError::UnsupportedFormat(
+        "SVG support is disabled in this build".into(),
+    ))
+}
+
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn run_pipeline_pixels(
     src_bytes: &[u8],
@@ -292,7 +314,12 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
     max_alloc_bytes: u64,
     overlays: &OverlayMap,
 ) -> Result<buffer::PixelBuffer, AppError> {
-    let mut buf = decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?;
+    let decoded_bytes = if meta.format == InputFormat::Svg {
+        decode_svg_pixels(src_bytes, plan.svg_raster_size, max_alloc_bytes)?
+    } else {
+        decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?
+    };
+    let mut buf = decoded_bytes;
 
     if plan.apply_exif_before_ops {
         buf = filter::apply_exif_orientation(buf, meta.orientation);
@@ -419,6 +446,10 @@ pub(crate) fn run_pipeline_sync_with_overlays(
             InputFormat::Heic | InputFormat::Heif => {
                 color::inspect_heif_color_and_metadata(src_bytes, true)
             }
+            InputFormat::Svg => color::SourceColorAndMetadata {
+                space: "srgb",
+                ..Default::default()
+            },
         };
         let converted_to_srgb = !matches!(meta.space, "srgb" | "b-w");
         let orientation_applied = plan.apply_exif_before_ops
