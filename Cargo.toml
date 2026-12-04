@@ -6,7 +6,10 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT"
 description = "High-velocity, minimal-memory Pure-Rust HTTP image processor, signed proxy, and CLI"
+homepage = "https://tonpc64.github.io/vixel/"
 repository = "https://github.com/TonPC64/vixel"
+documentation = "https://docs.rs/vixel"
+readme = "README.md"
 keywords = ["image", "proxy", "resize", "webp", "avif"]
 categories = ["multimedia::images", "web-programming::http-server", "command-line-utilities"]
 

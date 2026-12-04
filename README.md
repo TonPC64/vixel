@@ -32,14 +32,51 @@ curl -fsS --data-binary @photo.heic http://localhost:8080/info
 
 ### Local CLI
 
-Use `vixel img info` to read local image metadata as JSON and `vixel img process` to resize, crop, convert, or apply filters. The native release includes both `vixel` and `vixel-server`.
+Use `vixel img info` to read local image metadata as JSON and `vixel img process` to resize, crop, convert, or apply filters. The native release (and `cargo install vixel`) includes both `vixel` and `vixel-server`.
 
 ```sh
+cargo install vixel
 vixel img info photo.heic
 vixel img process photo.heic -o thumbnail.webp --width 800 --height 600 --fit contain
 ```
 
 [CLI installation and usage](https://tonpc64.github.io/vixel/docs/cli.html)
+
+### Rust library
+
+Add `vixel` to your Rust project to use `ImageEngine` directly without running the HTTP server:
+
+```sh
+cargo add vixel
+```
+
+```rust
+use vixel::config::AppConfig;
+use vixel::engine::ImageEngine;
+use vixel::engine::ops::{FitMode, Gravity, Operation, OutputFormat, TransformRequest};
+
+let engine = ImageEngine::new(&AppConfig::default());
+let input = std::fs::read("photo.jpg")?;
+
+let req = TransformRequest {
+    ops: vec![Operation::Resize {
+        width: Some(800),
+        height: Some(600),
+        scale: None,
+        fit: FitMode::Cover,
+        gravity: Gravity::Center,
+        enlarge: false,
+    }],
+    output_format: OutputFormat::Webp,
+    quality: Some(82),
+    ..Default::default()
+};
+
+let output = engine.execute_sync(&input, &req, None)?;
+std::fs::write("thumbnail.webp", &output.bytes)?;
+```
+
+[API documentation on docs.rs](https://docs.rs/vixel)
 
 ### WebAssembly in the browser
 
