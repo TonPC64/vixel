@@ -165,6 +165,31 @@ pub fn parse_proxy_options(
             _ => {}
         }
 
+        // Focal point gravity: `fp:0.8:0.2`
+        if let Some(fp_spec) = lower.strip_prefix("fp:") {
+            let Some((xs, ys)) = fp_spec.split_once(':') else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid focal point '{token}' (expected fp:<x>:<y>)"
+                )));
+            };
+            let (Ok(x), Ok(y)) = (xs.parse::<f32>(), ys.parse::<f32>()) else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid focal point coordinates in '{token}'"
+                )));
+            };
+            if !x.is_finite()
+                || !y.is_finite()
+                || !(0.0..=1.0).contains(&x)
+                || !(0.0..=1.0).contains(&y)
+            {
+                return Err(AppError::BadRequest(format!(
+                    "focal point coordinates in '{token}' must be between 0.0 and 1.0"
+                )));
+            }
+            gravity = Gravity::focal_point(x, y);
+            continue;
+        }
+
         // Quality: q80
         if let Some(q_str) = lower.strip_prefix('q')
             && let Ok(q) = q_str.parse::<u8>()
@@ -443,6 +468,20 @@ mod tests {
                 enlarge: false,
             }
         );
+
+        let fp = parse_proxy_options("200x200,fp:0.8:0.2", &presets).unwrap();
+        assert_eq!(
+            fp.ops[0],
+            Operation::Resize {
+                width: Some(200),
+                height: Some(200),
+                scale: None,
+                fit: FitMode::Cover,
+                gravity: Gravity::focal_point(0.8, 0.2),
+                enlarge: false,
+            }
+        );
+        assert!(parse_proxy_options("200x200,fp:1.5:0.2", &presets).is_err());
 
         assert!(parse_proxy_options("unknown_token", &presets).is_err());
     }

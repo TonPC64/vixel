@@ -108,11 +108,36 @@ pub enum Gravity {
     NorthWest,
     SouthEast,
     SouthWest,
+    /// Normalized focal point in basis points (`0..=10_000` for `0.0..=1.0`) so `Gravity` stays `Copy + Eq + Hash`.
+    FocalPoint {
+        x_bps: u16,
+        y_bps: u16,
+    },
 }
 
 impl Gravity {
+    /// Constructs a normalized focal point from `0.0..=1.0` coordinates.
+    pub fn focal_point(x: f32, y: f32) -> Self {
+        let xb = (x.clamp(0.0, 1.0) * 10_000.0).round() as u16;
+        let yb = (y.clamp(0.0, 1.0) * 10_000.0).round() as u16;
+        Self::FocalPoint {
+            x_bps: xb,
+            y_bps: yb,
+        }
+    }
+
     pub fn from_name(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
+        let trimmed = s.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("fp:")
+            && let Some((xs, ys)) = rest.split_once(':')
+            && let (Ok(x), Ok(y)) = (xs.parse::<f32>(), ys.parse::<f32>())
+            && x.is_finite()
+            && y.is_finite()
+        {
+            return Self::focal_point(x, y);
+        }
+        match lower.as_str() {
             "top" | "north" => Self::North,
             "bottom" | "south" => Self::South,
             "left" | "west" => Self::West,
@@ -135,15 +160,26 @@ impl Gravity {
     ) -> (u32, u32) {
         let rem_w = outer_w.saturating_sub(inner_w);
         let rem_h = outer_h.saturating_sub(inner_h);
+        if let Self::FocalPoint { x_bps, y_bps } = self {
+            let fx = f64::from(x_bps.min(10_000)) / 10_000.0;
+            let fy = f64::from(y_bps.min(10_000)) / 10_000.0;
+            let ideal_x = fx * f64::from(outer_w) - f64::from(inner_w) * 0.5;
+            let ideal_y = fy * f64::from(outer_h) - f64::from(inner_h) * 0.5;
+            let x = (ideal_x.round() as i64).clamp(0, i64::from(rem_w)) as u32;
+            let y = (ideal_y.round() as i64).clamp(0, i64::from(rem_h)) as u32;
+            return (x, y);
+        }
         let x = match self {
             Self::West | Self::NorthWest | Self::SouthWest => 0,
             Self::East | Self::NorthEast | Self::SouthEast => rem_w,
             Self::Center | Self::North | Self::South => rem_w / 2,
+            Self::FocalPoint { .. } => unreachable!(),
         };
         let y = match self {
             Self::North | Self::NorthWest | Self::NorthEast => 0,
             Self::South | Self::SouthWest | Self::SouthEast => rem_h,
             Self::Center | Self::West | Self::East => rem_h / 2,
+            Self::FocalPoint { .. } => unreachable!(),
         };
         (x, y)
     }
@@ -261,6 +297,16 @@ mod tests {
         assert_eq!(Gravity::SouthEast.align_offset(100, 80, 40, 20), (60, 60));
         assert_eq!(Gravity::North.align_offset(100, 80, 40, 20), (30, 0));
         assert_eq!(Gravity::West.align_offset(100, 80, 40, 20), (0, 30));
+        // FocalPoint (0.8, 0.2) on 100x80 with 40x20 crop: ideal=(80-20=60, 16-10=6)
+        assert_eq!(
+            Gravity::from_name("fp:0.8:0.2").align_offset(100, 80, 40, 20),
+            (60, 6)
+        );
+        // Clamped to image bounds
+        assert_eq!(
+            Gravity::focal_point(1.0, 0.0).align_offset(100, 80, 40, 20),
+            (60, 0)
+        );
     }
 
     #[test]
