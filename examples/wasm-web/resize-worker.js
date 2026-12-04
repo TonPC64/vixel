@@ -2,9 +2,7 @@ import init, {
   image_dimensions,
   image_info,
   resize,
-  resize_rgba,
   transform,
-  transform_rgba,
 } from "../../target/vixel-web/vixel.js";
 import wasmUrl from "../../target/vixel-web/vixel_bg.wasm?url";
 
@@ -75,43 +73,28 @@ self.addEventListener("message", async ({ data }) => {
       return;
     }
 
-    // Full Vixel pipeline execution.
+    // Full Vixel pipeline execution (both lossy VP8 and lossless VP8L WebP are native pure-Rust in v0.5.0+).
     const lossyWebp = format === "webp-lossy";
+    const losslessWebp = format === "webp";
     const codec = lossyWebp ? "webp" : format;
     const reqJson = JSON.stringify({
       ...request,
-      output_format: lossyWebp ? "png" : codec,
-      quality: codec === "jpeg" ? quality : request.quality ?? null,
+      output_format: codec,
+      quality: lossyWebp || codec === "jpeg" ? quality : request.quality ?? null,
+      lossless: losslessWebp,
     });
 
-    let encodedBytes;
-    let outWidth;
-    let outHeight;
     let previewBlob;
+    const encodedBytes = await decodeWithHeifFallback(input, (bytes) => transform(bytes, reqJson));
+    const [outWidth, outHeight] = image_dimensions(encodedBytes);
 
-    if (lossyWebp) {
-      const rgba = await decodeWithHeifFallback(input, (bytes) => transform_rgba(bytes, reqJson));
-      outWidth = rgba.width;
-      outHeight = rgba.height;
-      const { encodeLossyWebp } = await import("./lossy-webp.js");
-      encodedBytes = await encodeLossyWebp(
-        { width: outWidth, height: outHeight, data: rgba.into_data() },
-        quality,
+    // Most browsers other than Safari cannot render image/tiff inside <img>; supply a lossless PNG preview blob.
+    if (codec === "tiff") {
+      const pngPreviewReq = JSON.stringify({ ...request, output_format: "png", quality: null });
+      const pngBytes = await decodeWithHeifFallback(input, (bytes) =>
+        transform(bytes, pngPreviewReq),
       );
-    } else {
-      encodedBytes = await decodeWithHeifFallback(input, (bytes) => transform(bytes, reqJson));
-      const [w, h] = image_dimensions(encodedBytes);
-      outWidth = w;
-      outHeight = h;
-
-      // Most browsers other than Safari cannot render image/tiff inside <img>; supply a lossless PNG preview blob.
-      if (codec === "tiff") {
-        const pngPreviewReq = JSON.stringify({ ...request, output_format: "png", quality: null });
-        const pngBytes = await decodeWithHeifFallback(input, (bytes) =>
-          transform(bytes, pngPreviewReq),
-        );
-        previewBlob = new Blob([pngBytes], { type: "image/png" });
-      }
+      previewBlob = new Blob([pngBytes], { type: "image/png" });
     }
 
     const blob = new Blob([encodedBytes], { type: `image/${codec}` });

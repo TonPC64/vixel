@@ -61,14 +61,14 @@ vixel img process IMG_1234.HEIC -o thumbnail.webp --width 800 --height 600 --fit
 
 Use `--fit cover` for a centered crop, `--fit smart` for a content-aware crop, or `--fit exact` to set width and height independently. `cover` is the default. You can pass a single dimension to preserve the aspect ratio. The CLI caps each output dimension at the corresponding input dimension.
 
-Use `-f` to choose an output format explicitly. The CLI can write JPEG, PNG, WebP, AVIF, GIF, and TIFF. Use `-q` to set JPEG or AVIF quality. The following command rotates an image 90 degrees, converts it to grayscale, and writes a JPEG at quality 90.
+Use `-f` to choose an output format explicitly. The CLI can write JPEG, PNG, WebP (lossy VP8 by default, or lossless VP8L with `--lossless`), AVIF, GIF, and TIFF. Use `-q` to set JPEG, WebP, or AVIF quality. The following command rotates an image 90 degrees, converts it to grayscale, and writes a JPEG at quality 90.
 
 ```sh
 vixel img process photo.jpg -o grayscale.jpg --rotate 90 --grayscale -q 90
 ```
 
-Use `--blur <sigma>`, `--sharpen <sigma>`, and `--watermark <text>` to add filters. When you combine transform flags, Vixel applies resize, rotation, blur, sharpen, grayscale, and text watermark in that order.
+Use `--blur <sigma>`, `--sharpen <sigma>`, `--watermark <text>`, and `--watermark-image <path>` (with `--watermark-scale`, `--watermark-x`, `--watermark-y`) to add filters and overlays. When you combine transform flags, Vixel applies resize, rotation, blur, sharpen, grayscale, and watermarks in that order.
 
-The CLI applies EXIF orientation automatically and strips metadata. After it writes the output file, it prints the dimensions, format, size, and processing time.
+The CLI applies EXIF orientation and converts wide-gamut ICC profiles (Display P3, AdobeRGB) to sRGB automatically. By default it strips metadata; pass `--keep-metadata` to preserve EXIF (with orientation reset to `1`) and embed the sRGB ICC profile. After it writes the output file, it prints the dimensions, format, size, and processing time.
 
 For all flags, run `vixel img process --help`. To load a TOML configuration file, use `vixel --config config.toml img process ...`. The short form is `-c`. [Example configuration](../config.example.toml)

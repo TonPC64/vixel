@@ -104,9 +104,9 @@ Open `http://127.0.0.1:8000`, choose a supported image, and download `thumbnail.
 
 ## Use `resize` in your own page
 
-After calling `await init()` once, pass a `Uint8Array` to `resize(input, maxWidth, maxHeight, format, quality?)`. It returns a new `Uint8Array` with the encoded image. Each bound must be an integer from 1 to 8192. For JPEG, the optional quality argument is an integer from 1 to 100 and defaults to 82.
+After calling `await init()` once, pass a `Uint8Array` to `resize(input, maxWidth, maxHeight, format, quality?)`. It returns a new `Uint8Array` with the encoded image. Each bound must be an integer from 1 to 8192. For JPEG and WebP, the optional quality argument is an integer from 1 to 100 and defaults to 82.
 
-The module reads JPEG, PNG, WebP, GIF, TIFF, BMP, and ICO. It writes JPEG, PNG, lossless WebP, GIF, and TIFF. Animated inputs produce a still image. Input limits are 32 MiB, 24 megapixels, and 8192 pixels per side. Run `resize` in a Web Worker to keep the page responsive while processing large files.
+The module reads JPEG, PNG, WebP, GIF, TIFF, BMP, and ICO. It writes JPEG, PNG, lossy WebP (VP8, or lossless VP8L via `transform` with `lossless: true`), GIF, and TIFF. Animated inputs produce a still image. Input limits are 32 MiB, 24 megapixels, and 8192 pixels per side. Run `resize` in a Web Worker to keep the page responsive while processing large files.
 
 Version 0.3.0 and newer also accept HEIC and HEIF still-photo bytes directly. Read the selected file with `new Uint8Array(await file.arrayBuffer())` and pass it to `resize` as shown above. For larger images such as 48-megapixel iPhone photos, use the CLI, the server, or the live demo's fallback decoder.
 
@@ -170,7 +170,7 @@ const request = JSON.stringify({
 const output = transform(input, request);
 ```
 
-Supported operation tags are `resize`, `extract`, `rotate`, `fliphorizontal`, `flipvertical`, `grayscale`, `blur`, `sharpen`, and `watermarktext`. Rotation angles are `"Deg90"`, `"Deg180"`, and `"Deg270"`; fit modes are `contain`, `cover`, `smart`, `exact`, and `scale`; gravity values are lowercase names such as `center`, `northwest`, and `southeast`.
+Supported operation tags are `resize`, `extract`, `rotate`, `fliphorizontal`, `flipvertical`, `grayscale`, `blur`, `sharpen`, `watermarktext`, and `watermarkimage` (with `data:...;base64,...` URI sources). Rotation angles are `"Deg90"`, `"Deg180"`, and `"Deg270"`; fit modes are `contain`, `cover`, `smart`, `exact`, and `scale`; gravity values are lowercase names such as `center`, `northwest`, and `southeast`. Optional request fields include `lossless` (`false` by default; `true` selects lossless WebP VP8L).
 
 Watermark text uses the built-in 5×7 bitmap font, with uppercase ASCII only. The color is an RGB array and opacity is from `0.05` through `1`.
 

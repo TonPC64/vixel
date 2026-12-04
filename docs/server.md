@@ -128,8 +128,9 @@ Use comma-separated options before the source URL.
 
 - Dimensions can be `300x200`, `300x` for width, `x200` for height, `300` for a square, or `0.5x` for a scale factor.
 - Fit options include `cover`, `contain`, `smart`, `exact`, and `enlarge`. The default is `cover`. Use `center`, `top`, `bottom`, a compass direction, or a corner such as `northeast` to position the crop.
-- Use `q80` for quality, `r90`, `r180`, or `r270` to rotate, and `fh` or `fv` to flip. Filters include `blur:2.5`, `sharpen:1.2`, `grayscale`, and `wm:<preset>`.
-- Output formats include `jpeg`, `png`, `webp`, `avif`, `gif`, and `tiff`. Use `auto` to negotiate WebP or AVIF via `Accept` when enabled in the server configuration.
+- Use `q80` for quality, `lossless` for lossless WebP (VP8L), `keepmeta` to preserve EXIF/ICC metadata, `r90`, `r180`, or `r270` to rotate, and `fh` or `fv` to flip. Filters and overlays include `blur:2.5`, `sharpen:1.2`, `grayscale`, and `wm:<preset>` (or `wm:<preset>:<opacity>:<pos>:<dx>:<dy>:<scale>` for text or image overlays).
+- Output formats include `jpeg`, `png`, `webp`, `avif`, `gif`, and `tiff`. Use `auto` to negotiate WebP or AVIF via RFC 9110 `Accept` quality-factor (`q=`) weights when enabled in the server configuration (`Vary: Accept` is attached automatically).
+- Wide-gamut inputs (Display P3, AdobeRGB, Rec.2020) are automatically converted to sRGB during decode and reported in `/info` (`"space"`).
 - Sources can be HTTP URLs, paths such as `fs:///banner.jpg` under the configured filesystem root, or S3 URLs such as `s3://bucket/key.jpg`.
 
 Setting `VIXEL_HMAC_KEYS` disables unsigned proxy paths by default. On trusted internal networks, set `VIXEL_ALLOW_UNSIGNED=true` to allow `/px/unsafe/{options}/{source}`.
@@ -155,9 +156,9 @@ All published variants support Linux amd64 and arm64. Use a full version tag to 
 
 | Runtime | Tags |
 | --- | --- |
-| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.4.0-alpine`, `0.4.0-alpine3.24` |
-| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.4.0-alpine3.23` |
-| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.4.0` and `0.4.0-bookworm` |
+| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.5.0-alpine`, `0.5.0-alpine3.24` |
+| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.5.0-alpine3.23` |
+| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.5.0` and `0.5.0-bookworm` |
 
 Run these commands from the Vixel checkout to build the images locally or start the Compose stack. The `full` Compose profile adds Redis and MinIO.
 
