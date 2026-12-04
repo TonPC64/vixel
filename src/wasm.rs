@@ -227,6 +227,29 @@ fn validate_transform_request(
                     return Err(JsError::new("watermark opacity and scale must be finite"));
                 }
             }
+            Operation::WatermarkImage {
+                source,
+                opacity,
+                scale,
+                x_offset_pct,
+                y_offset_pct,
+                ..
+            } => {
+                if !opacity.is_finite()
+                    || !scale.is_finite()
+                    || !x_offset_pct.is_finite()
+                    || !y_offset_pct.is_finite()
+                {
+                    return Err(JsError::new(
+                        "watermark opacity, scale, and percentage offsets must be finite",
+                    ));
+                }
+                if !source.starts_with("data:") {
+                    return Err(JsError::new(
+                        "watermarkimage in WASM requires a data:...;base64,... source URI",
+                    ));
+                }
+            }
         }
     }
     Ok(())

@@ -6,6 +6,11 @@ use axum::{
     response::Response,
 };
 
+/// Negotiates `OutputFormat::Auto` from RFC 9110 `Accept` header quality weights (`q=0.000..=1.000`).
+///
+/// Only explicit `image/avif` and `image/webp` advertisements with `q > 0` trigger next-gen format
+/// upgrades (wildcards like `image/*` or `*/*` fall back to `None` so legacy clients/CLI tools
+/// receive the origin format). Equal `q` weights break ties in favor of `Avif` over `Webp`.
 pub fn negotiate_auto_format(
     headers: &HeaderMap,
     auto_avif: bool,
@@ -14,18 +19,109 @@ pub fn negotiate_auto_format(
     if !auto_avif && !auto_webp {
         return None;
     }
-    let accept = headers
-        .get(header::ACCEPT)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
 
-    if auto_avif && accept.contains("image/avif") {
-        return Some(ResolvedFormat::Avif);
+    let mut avif_q: Option<u16> = None;
+    let mut webp_q: Option<u16> = None;
+
+    for val in headers.get_all(header::ACCEPT) {
+        let Ok(raw) = val.to_str() else {
+            continue;
+        };
+        for item in raw.split(',') {
+            let Some((media_type, q)) = parse_accept_item(item) else {
+                continue;
+            };
+            if auto_avif && media_type.eq_ignore_ascii_case("image/avif") {
+                avif_q = Some(avif_q.map_or(q, |prev| prev.max(q)));
+            } else if auto_webp && media_type.eq_ignore_ascii_case("image/webp") {
+                webp_q = Some(webp_q.map_or(q, |prev| prev.max(q)));
+            }
+        }
     }
-    if auto_webp && accept.contains("image/webp") {
-        return Some(ResolvedFormat::Webp);
+
+    let avif_score = avif_q.unwrap_or(0);
+    let webp_score = webp_q.unwrap_or(0);
+
+    if avif_score == 0 && webp_score == 0 {
+        None
+    } else if avif_score >= webp_score {
+        Some(ResolvedFormat::Avif)
+    } else {
+        Some(ResolvedFormat::Webp)
     }
-    None
+}
+
+/// Parses a single RFC 9110 `Accept` list member into `(type/subtype, q_millis)`.
+/// Returns `None` if the media range or its `q=` weight is syntactically invalid.
+fn parse_accept_item(item: &str) -> Option<(&str, u16)> {
+    let mut params = item.split(';');
+    let media_type = params.next()?.trim();
+    let (ty, sub) = media_type.split_once('/')?;
+    if ty.is_empty()
+        || sub.is_empty()
+        || ty.bytes().any(|b| b.is_ascii_whitespace())
+        || sub.bytes().any(|b| b.is_ascii_whitespace())
+    {
+        return None;
+    }
+
+    let mut q_millis: u16 = 1000;
+    for param in params {
+        let param = param.trim();
+        if param.is_empty() {
+            continue;
+        }
+        let Some((k, v)) = param.split_once('=') else {
+            continue;
+        };
+        if k.trim().eq_ignore_ascii_case("q") {
+            q_millis = parse_qvalue(v.trim())?;
+            // Per RFC 9110 §12.5.1, `q` separates media-type params from accept-ext;
+            // first `q=` wins if a client repeats parameters after accept-ext.
+            break;
+        }
+    }
+
+    Some((media_type, q_millis))
+}
+
+/// Parses an RFC 9110 §12.4.2 `qvalue` (`0`..=`1`, up to 3 decimal places) as thousandths `0..=1000`.
+fn parse_qvalue(s: &str) -> Option<u16> {
+    let bytes = s.as_bytes();
+    match bytes.first()? {
+        b'1' => {
+            if bytes.len() == 1 {
+                return Some(1000);
+            }
+            if bytes[1] != b'.' || bytes.len() > 5 {
+                return None;
+            }
+            if bytes[2..].iter().all(|&b| b == b'0') {
+                Some(1000)
+            } else {
+                None
+            }
+        }
+        b'0' => {
+            if bytes.len() == 1 {
+                return Some(0);
+            }
+            if bytes[1] != b'.' || bytes.len() > 5 {
+                return None;
+            }
+            let mut val: u16 = 0;
+            let mut mult: u16 = 100;
+            for &b in &bytes[2..] {
+                if !b.is_ascii_digit() {
+                    return None;
+                }
+                val += u16::from(b - b'0') * mult;
+                mult /= 10;
+            }
+            Some(val)
+        }
+        _ => None,
+    }
 }
 
 pub fn should_bypass_cache(headers: &HeaderMap, query_nocache: bool) -> bool {
@@ -119,6 +215,76 @@ mod tests {
             Some(ResolvedFormat::Webp)
         );
         assert_eq!(negotiate_auto_format(&headers, false, false), None);
+    }
+
+    #[test]
+    fn test_accept_q_factor_weights_and_zero_rejection() {
+        // Explicit q=0 rejects AVIF and selects WebP
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::ACCEPT,
+            "image/avif;q=0, image/webp;q=0.9".parse().unwrap(),
+        );
+        assert_eq!(
+            negotiate_auto_format(&h, true, true),
+            Some(ResolvedFormat::Webp)
+        );
+
+        // Higher client q-weight wins over server default Avif > Webp preference
+        h.insert(
+            header::ACCEPT,
+            "image/webp;q=0.9, image/avif;q=0.5".parse().unwrap(),
+        );
+        assert_eq!(
+            negotiate_auto_format(&h, true, true),
+            Some(ResolvedFormat::Webp)
+        );
+
+        // Equal q-weights tie-break in favor of Avif
+        h.insert(
+            header::ACCEPT,
+            "image/webp;q=0.800, image/avif;q=0.8".parse().unwrap(),
+        );
+        assert_eq!(
+            negotiate_auto_format(&h, true, true),
+            Some(ResolvedFormat::Avif)
+        );
+
+        // Both explicitly rejected with q=0 -> fallback to origin (None)
+        h.insert(
+            header::ACCEPT,
+            "image/avif;q=0.0, image/webp;q=0, image/*;q=0.8"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(negotiate_auto_format(&h, true, true), None);
+
+        // Wildcard-only Accept (e.g. curl or legacy browser) stays on origin format
+        h.insert(
+            header::ACCEPT,
+            "image/png, image/*;q=0.8, */*;q=0.5".parse().unwrap(),
+        );
+        assert_eq!(negotiate_auto_format(&h, true, true), None);
+    }
+
+    #[test]
+    fn test_accept_multiple_headers_params_and_malformed_tokens() {
+        let mut h = HeaderMap::new();
+        h.append(
+            header::ACCEPT,
+            "image/avifextra, image/webp;profile=1;q=0.6, garbage;q=99"
+                .parse()
+                .unwrap(),
+        );
+        h.append(
+            header::ACCEPT,
+            "image/avif;q=1.5, image/avif;Q=0.75".parse().unwrap(),
+        );
+        // `image/avifextra` is not `image/avif`, `q=1.5` is invalid and ignored, `Q=0.75` > `0.6`
+        assert_eq!(
+            negotiate_auto_format(&h, true, true),
+            Some(ResolvedFormat::Avif)
+        );
     }
 
     #[test]

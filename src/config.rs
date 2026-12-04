@@ -84,11 +84,34 @@ pub enum L2Backend {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WatermarkPreset {
     pub text: Option<String>,
+    /// Local path or source URI (`fs:///...`, `s3://...`, `https://...`) for image overlays.
+    pub image: Option<String>,
     pub opacity: f32,
     pub position: String,
     pub scale: f32,
+    pub x_offset: i32,
+    pub y_offset: i32,
+    pub x_offset_pct: f32,
+    pub y_offset_pct: f32,
+}
+
+impl Default for WatermarkPreset {
+    fn default() -> Self {
+        Self {
+            text: None,
+            image: None,
+            opacity: 0.65,
+            position: "southeast".to_string(),
+            scale: 0.15,
+            x_offset: 0,
+            y_offset: 0,
+            x_offset_pct: 0.0,
+            y_offset_pct: 0.0,
+        }
+    }
 }
 
 impl Default for L2CacheConfig {

@@ -1,4 +1,5 @@
 use crate::cache::key::{compute_cache_key, key_to_etag};
+use crate::config::WatermarkPreset;
 pub use crate::engine::decode::ImageInfo as InfoResponse;
 use crate::engine::ops::{FitMode, Gravity, Operation, OutputFormat, Rotation, TransformRequest};
 use crate::error::AppError;
@@ -17,6 +18,7 @@ use axum::{
 };
 use bytes::Bytes;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -35,6 +37,7 @@ pub struct RestParams {
     pub areaheight: Option<u32>,
 
     pub quality: Option<u8>,
+    pub lossless: Option<bool>,
     #[serde(alias = "format")]
     pub r#type: Option<String>,
     pub nocrop: Option<bool>,
@@ -44,7 +47,13 @@ pub struct RestParams {
     pub rotate: Option<i32>,
     pub sigma: Option<f32>,
     pub text: Option<String>,
+    pub image: Option<String>,
+    pub preset: Option<String>,
     pub opacity: Option<f32>,
+    pub x_offset: Option<i32>,
+    pub y_offset: Option<i32>,
+    pub x_offset_pct: Option<f32>,
+    pub y_offset_pct: Option<f32>,
     pub rgb: Option<String>,
     pub stripmeta: Option<bool>,
     pub nocache: Option<bool>,
@@ -87,6 +96,7 @@ action_handler!(handle_blur, "blur");
 action_handler!(handle_sharpen, "sharpen");
 action_handler!(handle_grayscale, "grayscale");
 action_handler!(handle_watermark, "watermark");
+action_handler!(handle_watermark_image, "watermarkimage");
 action_handler!(handle_convert, "convert");
 action_handler!(handle_pipeline, "pipeline");
 
@@ -114,7 +124,7 @@ async fn execute_rest_action(
     state.security.verify_api_key(&headers)?;
 
     let source_ref = resolve_rest_source(&state, &method, &headers, &params, body).await?;
-    let req = build_transform_from_action(action, &params)?;
+    let req = build_transform_from_action(action, &params, &state.config.watermarks)?;
 
     let vary_accept = req.output_format == OutputFormat::Auto
         && (state.config.auto_avif || state.config.auto_webp);
@@ -147,10 +157,11 @@ async fn execute_rest_action(
         .cache
         .get_or_compute(cache_key, bypass, move || async move {
             let _slot = state_clone.engine.acquire_pipeline_slot().await?;
+            let overlays = state_clone.resolve_watermark_overlays(&req).await?;
             let src_bytes = state_clone.sources.fetch(&source_ref).await?;
             state_clone
                 .engine
-                .execute(src_bytes, req, preferred_auto)
+                .execute_with_overlays(src_bytes, req, preferred_auto, overlays)
                 .await
         })
         .await?;
@@ -202,11 +213,13 @@ async fn resolve_rest_source(
 fn build_transform_from_action(
     action: &str,
     params: &RestParams,
+    presets: &HashMap<String, WatermarkPreset>,
 ) -> Result<TransformRequest, AppError> {
     let mut req = TransformRequest {
         ops: Vec::new(),
         output_format: parse_format_param(params.r#type.as_deref())?,
         quality: params.quality,
+        lossless: params.lossless.unwrap_or(false),
         strip_metadata: params.stripmeta.unwrap_or(true),
         auto_orient: true,
     };
@@ -230,20 +243,27 @@ fn build_transform_from_action(
             if let Some(q) = step.params.quality {
                 req.quality = Some(q);
             }
-            if let Some(op) = single_action_to_op(&step.operation, &step.params)? {
+            if let Some(lossless) = step.params.lossless {
+                req.lossless = lossless;
+            }
+            if let Some(op) = single_action_to_op(&step.operation, &step.params, presets)? {
                 req.ops.push(op);
             }
         }
         return Ok(req);
     }
 
-    if let Some(op) = single_action_to_op(action, params)? {
+    if let Some(op) = single_action_to_op(action, params, presets)? {
         req.ops.push(op);
     }
     Ok(req)
 }
 
-fn single_action_to_op(action: &str, p: &RestParams) -> Result<Option<Operation>, AppError> {
+fn single_action_to_op(
+    action: &str,
+    p: &RestParams,
+    presets: &HashMap<String, WatermarkPreset>,
+) -> Result<Option<Operation>, AppError> {
     let gravity = p
         .gravity
         .as_deref()
@@ -342,23 +362,90 @@ fn single_action_to_op(action: &str, p: &RestParams) -> Result<Option<Operation>
         })),
         "grayscale" | "bw" => Ok(Some(Operation::Grayscale)),
         "watermark" => {
+            if p.image.is_some() || p.preset.is_some() {
+                return build_watermark_image_op(p, gravity, presets);
+            }
             let text = p.text.clone().ok_or_else(|| {
-                AppError::BadRequest("watermark requires 'text' parameter".into())
+                AppError::BadRequest(
+                    "watermark requires 'text', 'image', or 'preset' parameter".into(),
+                )
             })?;
             let color = parse_rgb_param(p.rgb.as_deref());
             Ok(Some(Operation::WatermarkText {
                 text,
                 opacity: p.opacity.unwrap_or(0.6),
                 gravity,
-                scale: 0.05,
+                scale: p.scale.unwrap_or(0.05),
                 color,
             }))
         }
+        "watermarkimage" => build_watermark_image_op(p, gravity, presets),
         "convert" => Ok(None),
         other => Err(AppError::BadRequest(format!(
             "unsupported operation '{other}'"
         ))),
     }
+}
+
+fn build_watermark_image_op(
+    p: &RestParams,
+    default_gravity: Gravity,
+    presets: &HashMap<String, WatermarkPreset>,
+) -> Result<Option<Operation>, AppError> {
+    if let Some(ref preset_name) = p.preset {
+        let preset = presets.get(preset_name).ok_or_else(|| {
+            AppError::BadRequest(format!("unknown watermark preset '{preset_name}'"))
+        })?;
+        let gravity = p
+            .gravity
+            .as_deref()
+            .map(Gravity::from_name)
+            .unwrap_or_else(|| Gravity::from_name(&preset.position));
+        if let Some(ref img_src) = preset.image {
+            return Ok(Some(Operation::WatermarkImage {
+                source: format!("preset:{preset_name}:{img_src}"),
+                opacity: p.opacity.unwrap_or(preset.opacity),
+                gravity,
+                scale: p.scale.unwrap_or(preset.scale),
+                x_offset: p.x_offset.unwrap_or(preset.x_offset),
+                y_offset: p.y_offset.unwrap_or(preset.y_offset),
+                x_offset_pct: p.x_offset_pct.unwrap_or(preset.x_offset_pct),
+                y_offset_pct: p.y_offset_pct.unwrap_or(preset.y_offset_pct),
+            }));
+        }
+        if let Some(ref text) = preset.text {
+            return Ok(Some(Operation::WatermarkText {
+                text: text.clone(),
+                opacity: p.opacity.unwrap_or(preset.opacity),
+                gravity,
+                scale: p.scale.unwrap_or(preset.scale),
+                color: parse_rgb_param(p.rgb.as_deref()),
+            }));
+        }
+        return Err(AppError::BadRequest(format!(
+            "watermark preset '{preset_name}' has neither 'image' nor 'text'"
+        )));
+    }
+
+    let img_src = p.image.as_deref().ok_or_else(|| {
+        AppError::BadRequest("watermarkimage requires 'image' or 'preset' parameter".into())
+    })?;
+    if img_src.starts_with("preset:") {
+        return Err(AppError::Forbidden(
+            "use 'preset' parameter to reference named watermark presets".into(),
+        ));
+    }
+
+    Ok(Some(Operation::WatermarkImage {
+        source: img_src.to_string(),
+        opacity: p.opacity.unwrap_or(0.8),
+        gravity: default_gravity,
+        scale: p.scale.unwrap_or(0.2),
+        x_offset: p.x_offset.unwrap_or(0),
+        y_offset: p.y_offset.unwrap_or(0),
+        x_offset_pct: p.x_offset_pct.unwrap_or(0.0),
+        y_offset_pct: p.y_offset_pct.unwrap_or(0.0),
+    }))
 }
 
 fn parse_format_param(fmt: Option<&str>) -> Result<OutputFormat, AppError> {

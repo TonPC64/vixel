@@ -60,6 +60,12 @@ struct ProcessArgs {
     fit: String,
     #[arg(short, long)]
     quality: Option<u8>,
+    /// Use lossless compression when supported by the target format (e.g. WebP VP8L)
+    #[arg(long)]
+    lossless: bool,
+    /// Preserve embedded EXIF and ICC profile metadata in output
+    #[arg(long)]
+    keep_metadata: bool,
     /// Explicit format override: jpeg, png, webp, avif, gif, tiff
     #[arg(short, long)]
     format: Option<String>,
@@ -73,6 +79,18 @@ struct ProcessArgs {
     grayscale: bool,
     #[arg(long)]
     watermark: Option<String>,
+    /// Overlay watermark image file path
+    #[arg(long)]
+    watermark_image: Option<PathBuf>,
+    /// Overlay watermark scale relative to canvas width (0.01..=1.0)
+    #[arg(long, default_value_t = 0.2)]
+    watermark_scale: f32,
+    /// Overlay watermark X offset in pixels
+    #[arg(long, default_value_t = 0)]
+    watermark_x: i32,
+    /// Overlay watermark Y offset in pixels
+    #[arg(long, default_value_t = 0)]
+    watermark_y: i32,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -103,12 +121,18 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         height,
         fit,
         quality,
+        lossless,
+        keep_metadata,
         format,
         rotate,
         blur,
         sharpen,
         grayscale,
         watermark,
+        watermark_image,
+        watermark_scale,
+        watermark_x,
+        watermark_y,
     } = args;
     let src_bytes = std::fs::read(&input)?;
     let engine = ImageEngine::new(cfg);
@@ -154,6 +178,18 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
             color: [255, 255, 255],
         });
     }
+    if let Some(img_path) = watermark_image {
+        ops.push(Operation::WatermarkImage {
+            source: img_path.to_string_lossy().into_owned(),
+            opacity: 0.8,
+            gravity: Gravity::SouthEast,
+            scale: watermark_scale,
+            x_offset: watermark_x,
+            y_offset: watermark_y,
+            x_offset_pct: 0.0,
+            y_offset_pct: 0.0,
+        });
+    }
 
     let out_fmt = if let Some(ref fmt_str) = format {
         OutputFormat::from_name(fmt_str)
@@ -174,7 +210,8 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         ops,
         output_format: out_fmt,
         quality,
-        strip_metadata: true,
+        lossless,
+        strip_metadata: !keep_metadata,
         auto_orient: true,
     };
 

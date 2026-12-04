@@ -226,3 +226,106 @@ async fn test_rest_upload_multipart_pipeline_and_info() {
         .unwrap();
     assert_eq!(health_resp.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn test_display_p3_icc_conversion_and_metadata_preservation() {
+    let p3_icc = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+
+    // Minimal LE TIFF EXIF with Orientation (0x0112) = 6 (90° CW)
+    let exif_tiff = vec![
+        b'I', b'I', 0x2A, 0x00, // LE TIFF header
+        0x08, 0x00, 0x00, 0x00, // IFD0 offset = 8
+        0x01, 0x00, // 1 entry
+        0x12, 0x01, // Tag 0x0112 (Orientation)
+        0x03, 0x00, // SHORT
+        0x01, 0x00, 0x00, 0x00, // Count 1
+        0x06, 0x00, 0x00, 0x00, // Value = 6
+        0x00, 0x00, 0x00, 0x00, // Next IFD = 0
+    ];
+    let mut app1 = b"Exif\0\0".to_vec();
+    app1.extend_from_slice(&exif_tiff);
+
+    // 64x48 solid Display P3 vivid red (230, 55, 45); after EXIF orientation=6 -> 48x64
+    let (w, h) = (64u16, 48u16);
+    let raw_p3: Vec<u8> = [230u8, 55, 45].repeat(usize::from(w) * usize::from(h));
+    let mut p3_jpeg = Vec::new();
+    let mut enc = jpeg_encoder::Encoder::new(&mut p3_jpeg, 95);
+    enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
+    enc.add_icc_profile(&p3_icc).unwrap();
+    enc.add_app_segment(1, app1).unwrap();
+    enc.encode(&raw_p3, w, h, jpeg_encoder::ColorType::Rgb)
+        .unwrap();
+
+    let sys = SystemResources::detect();
+    let mut cfg = AppConfig::auto_tuned(&sys);
+    cfg.auto_webp = false;
+    cfg.auto_avif = false;
+    let app = build_router(AppState::new(cfg, sys, None).unwrap());
+
+    // 1. /info detects Display P3 ("p3") and EXIF orientation 6
+    let info_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/info")
+                .body(Body::from(p3_jpeg.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(info_resp.status(), StatusCode::OK);
+    let info: serde_json::Value =
+        serde_json::from_slice(&info_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(info["space"], "p3");
+    assert_eq!(info["orientation"], 6);
+
+    // 2. Default stripmeta=true converts P3 -> sRGB, applies EXIF orientation (48x64 -> 24x32), and strips EXIF/ICC
+    let stripped_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/resize?width=24&height=32&type=png&quality=95")
+                .body(Body::from(p3_jpeg.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stripped_resp.status(), StatusCode::OK);
+    let stripped_bytes = stripped_resp
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes();
+    let stripped_img = image::load_from_memory(&stripped_bytes).unwrap().to_rgb8();
+    assert_eq!(stripped_img.dimensions(), (24, 32));
+    let px = stripped_img.get_pixel(12, 16).0;
+    // Display P3 (230, 55, 45) expands to vivid sRGB red (R > 240, G < 40)
+    assert!(
+        px[0] > 240 && px[1] < 40,
+        "expected P3->sRGB conversion, got {px:?}"
+    );
+
+    // 3. stripmeta=false embeds sRGB ICC and preserves EXIF with Orientation reset to 1
+    let kept_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/resize?width=24&height=32&type=jpeg&quality=95&stripmeta=false")
+                .body(Body::from(p3_jpeg))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(kept_resp.status(), StatusCode::OK);
+    let kept_bytes = kept_resp.into_body().collect().await.unwrap().to_bytes();
+    let kept_meta = sniff_header(&kept_bytes, 1024, 1_000_000).unwrap();
+    assert_eq!((kept_meta.width, kept_meta.height), (24, 32));
+    assert_eq!(kept_meta.space, "srgb");
+    assert_eq!(kept_meta.orientation, 1);
+    assert!(
+        kept_bytes.windows(12).any(|w| w == b"ICC_PROFILE\0"),
+        "expected embedded sRGB ICC profile when stripmeta=false"
+    );
+    assert!(
+        kept_bytes.windows(6).any(|w| w == b"Exif\0\0"),
+        "expected preserved EXIF segment when stripmeta=false"
+    );
+}

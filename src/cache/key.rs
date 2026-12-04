@@ -50,5 +50,12 @@ mod tests {
 
         let etag = key_to_etag(&k_webp);
         assert!(etag.starts_with("\"vx-") && etag.ends_with('"'));
+
+        let req_lossless = TransformRequest {
+            lossless: true,
+            ..Default::default()
+        };
+        let k_lossless = compute_cache_key(&src, &req_lossless, Some(ResolvedFormat::Webp), 82);
+        assert_ne!(k_webp, k_lossless);
     }
 }

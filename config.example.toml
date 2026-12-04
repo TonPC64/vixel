@@ -50,9 +50,17 @@ disk_dir = "/var/cache/vixel"
 # redis_url = "redis://redis:6379"
 s3_prefix = "vixel-cache/"
 
-# Named Watermark Presets for /px/... proxy URLs (e.g. wm:copyright)
+# Named Watermark Presets for /px/... proxy URLs (e.g. wm:copyright or wm:logo)
 [watermarks.copyright]
 text = "© Vixel Media"
 opacity = 0.65
 position = "southeast"
 scale = 0.04
+
+# [watermarks.logo]
+# image = "/etc/vixel/logo.png"  # Local path, fs:///..., s3://..., or allowlisted https://...
+# opacity = 0.85
+# position = "southeast"
+# scale = 0.18
+# x_offset = 16
+# y_offset = 16

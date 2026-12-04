@@ -210,6 +210,20 @@ pub enum Operation {
         scale: f32,
         color: [u8; 3],
     },
+    WatermarkImage {
+        source: String,
+        opacity: f32,
+        gravity: Gravity,
+        scale: f32,
+        #[serde(default)]
+        x_offset: i32,
+        #[serde(default)]
+        y_offset: i32,
+        #[serde(default)]
+        x_offset_pct: f32,
+        #[serde(default)]
+        y_offset_pct: f32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -217,6 +231,8 @@ pub struct TransformRequest {
     pub ops: Vec<Operation>,
     pub output_format: OutputFormat,
     pub quality: Option<u8>,
+    #[serde(default)]
+    pub lossless: bool,
     pub strip_metadata: bool,
     pub auto_orient: bool,
 }
@@ -227,6 +243,7 @@ impl Default for TransformRequest {
             ops: Vec::new(),
             output_format: OutputFormat::Auto,
             quality: None,
+            lossless: false,
             strip_metadata: true,
             auto_orient: true,
         }

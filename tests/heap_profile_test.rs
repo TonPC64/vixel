@@ -39,6 +39,7 @@ fn test_idct_shrink_on_decode_heap_ceiling() {
         }],
         output_format: OutputFormat::Jpeg,
         quality: Some(82),
+        lossless: false,
         strip_metadata: true,
         auto_orient: true,
     };

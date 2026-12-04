@@ -45,6 +45,7 @@ fn bench_engine(c: &mut Criterion) {
         }],
         output_format: OutputFormat::Jpeg,
         quality: Some(82),
+        lossless: false,
         strip_metadata: true,
         auto_orient: true,
     };
@@ -91,6 +92,7 @@ fn bench_engine(c: &mut Criterion) {
         }],
         output_format: OutputFormat::Webp,
         quality: Some(80),
+        lossless: false,
         strip_metadata: true,
         auto_orient: true,
     };
