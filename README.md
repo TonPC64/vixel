@@ -6,6 +6,8 @@
 
 [![CI](https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
 [![Release](https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg)](https://github.com/TonPC64/vixel/releases)
+[![Crates.io](https://img.shields.io/crates/v/vixel.svg)](https://crates.io/crates/vixel)
+[![Docs.rs](https://docs.rs/vixel/badge.svg)](https://docs.rs/vixel)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 
 Fast, low-memory image processing in Rust for HTTP services, local files, and web browsers.
@@ -76,7 +78,7 @@ let output = engine.execute_sync(&input, &req, None)?;
 std::fs::write("thumbnail.webp", &output.bytes)?;
 ```
 
-[API documentation on docs.rs](https://docs.rs/vixel)
+[API documentation on docs.rs](https://docs.rs/vixel) · [Crate on crates.io](https://crates.io/crates/vixel)
 
 ### WebAssembly in the browser
 

@@ -5,6 +5,8 @@
 //! - **A local CLI** (`vixel img info`, `vixel img process`)
 //! - **An HTTP image server & signed proxy** (`vixel-server`)
 //!
+//! Links: [crates.io](https://crates.io/crates/vixel) · [GitHub](https://github.com/TonPC64/vixel) · [Docs](https://tonpc64.github.io/vixel/)
+//!
 //! # Quick Start (Rust Library)
 //!
 //! ```no_run
