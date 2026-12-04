@@ -29,10 +29,11 @@ api_keys = []                    # Optional API keys for /resize, /pipeline, POS
 allowed_hosts = []               # Glob patterns, e.g. ["picsum.photos", "*.picsum.photos"]
 allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 SSRF at DNS connect
 
-# Sources
+# Sources & Optional SVG Fonts
 http_timeout_secs = 15
-http_user_agent = "vixel/0.1.0"
+http_user_agent = "vixel/0.6.0"
 # fs_root = "/var/lib/vixel/images"
+# svg_fonts_dir = "/etc/vixel/fonts"   # Opt-in .ttf/.otf/.ttc directory for SVG <text> rendering
 
 # Optional S3 / Cloudflare R2 / MinIO Source
 # [s3]

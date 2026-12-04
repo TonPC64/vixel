@@ -2,7 +2,9 @@ use crate::engine::buffer::PixelBuffer;
 use crate::engine::decode::{ImageInfo, InputFormat, decode_pixels, sniff_header};
 use crate::engine::encode::encode_buffer;
 use crate::engine::filter::apply_exif_orientation;
-use crate::engine::ops::{FitMode, Gravity, Operation, ResolvedFormat, TransformRequest};
+use crate::engine::ops::{
+    FitMode, Gravity, Operation, OutputFormat, ResolvedFormat, TransformRequest,
+};
 use crate::engine::planner::{build_plan, estimate_resize_dims};
 use crate::engine::resize::{contain_dimensions, execute_resize};
 use crate::engine::{resolve_target_format, run_pipeline_pixels, run_pipeline_sync};
@@ -42,6 +44,34 @@ pub fn image_info(input: &Uint8Array) -> Result<String, JsError> {
     serde_json::to_string(&info).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// Computes a compact BlurHash placeholder string (`components_x` and `components_y` in `1..=9`, default `4x3`).
+/// Uses 1/8 scaled JPEG IDCT shrink-on-decode when possible.
+#[wasm_bindgen]
+pub fn blurhash(
+    input: &Uint8Array,
+    components_x: Option<u8>,
+    components_y: Option<u8>,
+) -> Result<String, JsError> {
+    check_input_size(input)?;
+    let cx = components_x.unwrap_or(4);
+    let cy = components_y.unwrap_or(3);
+    if !(1..=9).contains(&cx) || !(1..=9).contains(&cy) {
+        return Err(JsError::new(
+            "blurhash components must be integers from 1 to 9",
+        ));
+    }
+    let bytes = input.to_vec();
+    let metadata = sniff_header(&bytes, MAX_DIMENSION, MAX_PIXELS)?;
+    let req = TransformRequest {
+        output_format: OutputFormat::Blurhash,
+        blurhash_components: Some((cx, cy)),
+        ..Default::default()
+    };
+    let plan = build_plan(&metadata, &req, ResolvedFormat::Blurhash, DEFAULT_QUALITY);
+    let out = run_pipeline_sync(&bytes, &metadata, &req, &plan, DECODE_BUDGET_BYTES)?;
+    String::from_utf8(out.bytes.to_vec()).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// Fits an image inside a bounding box without enlargement and encodes it into the requested format.
 #[wasm_bindgen]
 pub fn resize(
@@ -58,7 +88,7 @@ pub fn resize(
         return Err(JsError::new("quality must be an integer from 1 to 100"));
     }
     let format = ResolvedFormat::from_name(format)
-        .filter(|format| *format != ResolvedFormat::Avif)
+        .filter(|format| !matches!(*format, ResolvedFormat::Avif | ResolvedFormat::Blurhash))
         .ok_or_else(|| JsError::new("choose jpeg, png, webp, gif, or tiff output"))?;
     let pixels = resize_pixels(&input.to_vec(), max_width, max_height)?;
     Ok(encode_buffer(pixels, format, quality as u8)?.into())
@@ -111,7 +141,9 @@ pub fn transform(input: &Uint8Array, request_json: &str) -> Result<Vec<u8>, JsEr
     let target_format =
         resolve_target_format(req.output_format, None, metadata.format.default_output());
     if target_format == ResolvedFormat::Avif {
-        return Err(JsError::new("choose jpeg, png, webp, gif, or tiff output"));
+        return Err(JsError::new(
+            "choose jpeg, png, webp, gif, tiff, or blurhash output",
+        ));
     }
     validate_transform_request(&req, &metadata)?;
     let plan = build_plan(&metadata, &req, target_format, DEFAULT_QUALITY);
@@ -149,6 +181,13 @@ fn validate_transform_request(
         && !(1..=100).contains(&q)
     {
         return Err(JsError::new("quality must be an integer from 1 to 100"));
+    }
+    if let Some((cx, cy)) = req.blurhash_components
+        && (!(1..=9).contains(&cx) || !(1..=9).contains(&cy))
+    {
+        return Err(JsError::new(
+            "blurhash components must be integers from 1 to 9",
+        ));
     }
 
     let (mut cur_w, mut cur_h) = meta.oriented_dimensions(req.auto_orient);

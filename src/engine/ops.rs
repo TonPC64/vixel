@@ -101,8 +101,7 @@ pub enum FitMode {
     Exact,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Gravity {
     #[default]
     Center,
@@ -121,6 +120,34 @@ pub enum Gravity {
     },
 }
 
+impl Serialize for Gravity {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Center => serializer.serialize_str("center"),
+            Self::North => serializer.serialize_str("north"),
+            Self::South => serializer.serialize_str("south"),
+            Self::East => serializer.serialize_str("east"),
+            Self::West => serializer.serialize_str("west"),
+            Self::NorthEast => serializer.serialize_str("northeast"),
+            Self::NorthWest => serializer.serialize_str("northwest"),
+            Self::SouthEast => serializer.serialize_str("southeast"),
+            Self::SouthWest => serializer.serialize_str("southwest"),
+            Self::FocalPoint { x_bps, y_bps } => {
+                let x = f64::from(x_bps.min(10_000)) / 10_000.0;
+                let y = f64::from(y_bps.min(10_000)) / 10_000.0;
+                serializer.collect_str(&format_args!("fp:{x:.4}:{y:.4}"))
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Gravity {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse_strict(&s).map_err(serde::de::Error::custom)
+    }
+}
+
 impl Gravity {
     /// Constructs a normalized focal point from `0.0..=1.0` coordinates.
     pub fn focal_point(x: f32, y: f32) -> Self {
@@ -132,28 +159,46 @@ impl Gravity {
         }
     }
 
-    pub fn from_name(s: &str) -> Self {
+    /// Parses a gravity name or `fp:<x>:<y>` (`0.0..=1.0`), returning `Err` on unknown strings.
+    pub fn parse_strict(s: &str) -> Result<Self, String> {
         let trimmed = s.trim();
         let lower = trimmed.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("fp:")
-            && let Some((xs, ys)) = rest.split_once(':')
-            && let (Ok(x), Ok(y)) = (xs.parse::<f32>(), ys.parse::<f32>())
-            && x.is_finite()
-            && y.is_finite()
-        {
-            return Self::focal_point(x, y);
+        if let Some(rest) = lower.strip_prefix("fp:") {
+            let Some((xs, ys)) = rest.split_once(':') else {
+                return Err(format!(
+                    "invalid focal point '{s}' (expected fp:<0..1>:<0..1>)"
+                ));
+            };
+            let (Ok(x), Ok(y)) = (xs.parse::<f32>(), ys.parse::<f32>()) else {
+                return Err(format!("invalid focal point coordinates in '{s}'"));
+            };
+            if !x.is_finite()
+                || !y.is_finite()
+                || !(0.0..=1.0).contains(&x)
+                || !(0.0..=1.0).contains(&y)
+            {
+                return Err(format!(
+                    "focal point coordinates in '{s}' must be between 0.0 and 1.0"
+                ));
+            }
+            return Ok(Self::focal_point(x, y));
         }
         match lower.as_str() {
-            "top" | "north" => Self::North,
-            "bottom" | "south" => Self::South,
-            "left" | "west" => Self::West,
-            "right" | "east" => Self::East,
-            "northeast" | "top-right" | "topright" => Self::NorthEast,
-            "northwest" | "top-left" | "topleft" => Self::NorthWest,
-            "southeast" | "bottom-right" | "bottomright" => Self::SouthEast,
-            "southwest" | "bottom-left" | "bottomleft" => Self::SouthWest,
-            _ => Self::Center,
+            "center" | "centre" => Ok(Self::Center),
+            "top" | "north" => Ok(Self::North),
+            "bottom" | "south" => Ok(Self::South),
+            "left" | "west" => Ok(Self::West),
+            "right" | "east" => Ok(Self::East),
+            "northeast" | "top-right" | "topright" => Ok(Self::NorthEast),
+            "northwest" | "top-left" | "topleft" => Ok(Self::NorthWest),
+            "southeast" | "bottom-right" | "bottomright" => Ok(Self::SouthEast),
+            "southwest" | "bottom-left" | "bottomleft" => Ok(Self::SouthWest),
+            _ => Err(format!("unknown gravity '{s}'")),
         }
+    }
+
+    pub fn from_name(s: &str) -> Self {
+        Self::parse_strict(s).unwrap_or(Self::Center)
     }
 
     /// Computes `(left, top)` offset for an inner box `(inner_w, inner_h)` inside `(outer_w, outer_h)`.

@@ -326,7 +326,7 @@ pub fn decode_pixels(
 
     #[cfg(feature = "svg")]
     if meta.format == InputFormat::Svg {
-        return crate::engine::svg::rasterize_svg(bytes, None, max_alloc_bytes);
+        return crate::engine::svg::rasterize_svg(bytes, None, max_alloc_bytes, None);
     }
 
     let mut limits = Limits::default();

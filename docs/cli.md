@@ -28,10 +28,11 @@ cargo install --path . --locked --bin vixel
 
 ## Inspect an image
 
-Run `img info` in v0.3.0 or newer to print the source image metadata as JSON. This command reads image headers without decoding pixels.
+Run `img info` in v0.3.0 or newer to print the source image metadata as JSON. This command reads image headers without decoding pixels (pass `--blurhash` in v0.6.0+ to also include a compact `"blurhash"` placeholder string).
 
 ```sh
 vixel img info photo.jpg
+vixel img info photo.jpg --blurhash
 ```
 
 An 800×600 RGB JPEG can produce the following result. The dimensions are those stored in the image header, and `orientation` is the EXIF orientation value. A missing EXIF orientation defaults to `1`.
@@ -59,9 +60,9 @@ vixel img info IMG_1234.HEIC
 vixel img process IMG_1234.HEIC -o thumbnail.webp --width 800 --height 600 --fit contain
 ```
 
-Use `--fit cover` for a centered crop, `--fit smart` for a content-aware crop, or `--fit exact` to set width and height independently. `cover` is the default. You can pass a single dimension to preserve the aspect ratio. The CLI caps each output dimension at the corresponding input dimension.
+Use `--fit cover` for a crop (defaulting to `--gravity center`, or pass a compass direction or focal point such as `--gravity fp:0.8:0.2`), `--fit smart` for a content-aware crop (Sobel edges + Shannon entropy + skin/chroma energy), or `--fit exact` to set width and height independently. Pass `--enlarge` to upscale smaller images (or rasterize `.svg` / `.svgz` vectors crisply at larger target dimensions).
 
-Use `-f` to choose an output format explicitly. The CLI can write JPEG, PNG, WebP (lossy VP8 by default, or lossless VP8L with `--lossless`), AVIF, GIF, and TIFF. Use `-q` to set JPEG, WebP, or AVIF quality. The following command rotates an image 90 degrees, converts it to grayscale, and writes a JPEG at quality 90.
+Use `-f` to choose an output format explicitly. The CLI reads JPEG, PNG, WebP, GIF, TIFF, BMP, ICO, HEIC/HEIF, and sandboxed `.svg`/`.svgz` vectors, and writes JPEG, PNG, WebP (lossy VP8 by default, or lossless VP8L with `--lossless`), AVIF, GIF, TIFF, or `blurhash` (customizable via `--blurhash-components 4x3`). Use `-q` to set JPEG, WebP, or AVIF quality. The following command rotates an image 90 degrees, converts it to grayscale, and writes a JPEG at quality 90.
 
 ```sh
 vixel img process photo.jpg -o grayscale.jpg --rotate 90 --grayscale -q 90

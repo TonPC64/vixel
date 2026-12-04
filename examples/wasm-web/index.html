@@ -34,6 +34,7 @@
           <button type="button" class="chip active" data-preset="thumbnail">WebP thumbnail</button>
           <button type="button" class="chip" data-preset="smart-square">Smart crop 1:1</button>
           <button type="button" class="chip" data-preset="banner-cover">Banner cover</button>
+          <button type="button" class="chip" data-preset="lqip">LQIP 32px</button>
           <button type="button" class="chip" data-preset="crisp-sharpen">Crisp sharpen</button>
           <button type="button" class="chip" data-preset="bw-watermark">B&amp;W + watermark</button>
           <button type="button" class="chip" data-preset="privacy-blur">Gaussian blur</button>
@@ -83,6 +84,7 @@
                 <label for="gravity">Crop gravity</label>
                 <select id="gravity" name="gravity">
                   <option value="center" selected>Center</option>
+                  <option value="focal">Focal point (fp:x:y)</option>
                   <option value="north">North (top)</option>
                   <option value="south">South (bottom)</option>
                   <option value="west">West (left)</option>
@@ -92,6 +94,14 @@
                   <option value="southwest">South-west (bottom-left)</option>
                   <option value="southeast">South-east (bottom-right)</option>
                 </select>
+                <div class="dimensions" id="focal-control" hidden>
+                  <label>Focal X (0–1)
+                    <input name="focalX" type="number" min="0" max="1" step="0.05" value="0.5">
+                  </label>
+                  <label>Focal Y (0–1)
+                    <input name="focalY" type="number" min="0" max="1" step="0.05" value="0.35">
+                  </label>
+                </div>
               </div>
 
               <label class="checkbox-row" id="enlarge-control">
@@ -250,6 +260,7 @@
             <div><dt>Output format</dt><dd id="output-format"></dd></div>
             <div><dt>Output dimensions</dt><dd id="output-dims"></dd></div>
             <div><dt>Size change</dt><dd id="size-change"></dd></div>
+            <div><dt>BlurHash</dt><dd id="output-blurhash"></dd></div>
             <div><dt>Pipeline ops</dt><dd id="ops-summary"></dd></div>
             <div><dt>Worker time</dt><dd id="elapsed"></dd></div>
           </dl>

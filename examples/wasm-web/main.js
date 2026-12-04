@@ -9,6 +9,8 @@ const {
   height,
   scale,
   gravity,
+  focalX,
+  focalY,
   enlarge,
   extractEnabled,
   extractLeft,
@@ -34,6 +36,7 @@ const {
 const boxDimensions = document.querySelector("#box-dimensions");
 const scaleControl = document.querySelector("#scale-control");
 const gravityControl = document.querySelector("#gravity-control");
+const focalControl = document.querySelector("#focal-control");
 const enlargeControl = document.querySelector("#enlarge-control");
 const qualityControl = document.querySelector("#quality-control");
 const qualityVal = document.querySelector("#quality-val");
@@ -57,6 +60,7 @@ const outputInfo = document.querySelector("#output-info");
 const outputFormat = document.querySelector("#output-format");
 const outputDims = document.querySelector("#output-dims");
 const sizeChange = document.querySelector("#size-change");
+const outputBlurhash = document.querySelector("#output-blurhash");
 const opsSummary = document.querySelector("#ops-summary");
 const elapsed = document.querySelector("#elapsed");
 const download = document.querySelector("#download");
@@ -185,6 +189,7 @@ function syncControlsUI() {
   boxDimensions.hidden = !["contain", "smart", "cover", "exact"].includes(mode);
   scaleControl.hidden = mode !== "scale";
   gravityControl.hidden = mode !== "cover";
+  focalControl.hidden = mode !== "cover" || gravity.value !== "focal";
   enlargeControl.hidden = mode === "none";
 
   const hasLossyQuality = format.value === "webp-lossy" || format.value === "jpeg";
@@ -234,7 +239,11 @@ function buildPipelineModel() {
   } else if (mode !== "none") {
     const w = Math.max(1, Math.min(8192, Math.trunc(width.valueAsNumber || 600)));
     const h = Math.max(1, Math.min(8192, Math.trunc(height.valueAsNumber || 400)));
-    const grav = mode === "cover" ? gravity.value : "center";
+    const fx = Math.min(1, Math.max(0, Number.parseFloat(focalX.value) || 0.5));
+    const fy = Math.min(1, Math.max(0, Number.parseFloat(focalY.value) || 0.35));
+    const grav = mode === "cover"
+      ? (gravity.value === "focal" ? `fp:${fx}:${fy}` : gravity.value)
+      : "center";
     ops.push({
       op: "resize",
       width: w,
@@ -320,7 +329,10 @@ function generateRecipe(tab) {
     const args = [`vixel img process ${inFile} -o ${outFile}`];
     const notes = [];
     if (resizeMode.value !== "none" && resizeMode.value !== "scale") {
-      args.push(`--width ${Math.trunc(width.valueAsNumber || 600)} --height ${Math.trunc(height.valueAsNumber || 400)} --fit ${resizeMode.value}`);
+      const resizeOp = ops.find((o) => o.op === "resize");
+      const gravFlag = resizeOp && resizeOp.gravity !== "center" ? ` --gravity ${resizeOp.gravity}` : "";
+      const enlargeFlag = enlarge.checked ? " --enlarge" : "";
+      args.push(`--width ${Math.trunc(width.valueAsNumber || 600)} --height ${Math.trunc(height.valueAsNumber || 400)} --fit ${resizeMode.value}${gravFlag}${enlargeFlag}`);
     } else if (resizeMode.value === "scale") {
       notes.push("# Scale-factor resize runs via HTTP server or WASM transform()");
     }
@@ -355,8 +367,9 @@ function generateRecipe(tab) {
     } else if (resizeMode.value !== "none") {
       tokens.push(`${Math.trunc(width.valueAsNumber || 600)}x${Math.trunc(height.valueAsNumber || 400)}`);
       tokens.push(resizeMode.value);
-      if (resizeMode.value === "cover" && gravity.value !== "center") {
-        tokens.push(gravity.value);
+      const resizeOp = ops.find((o) => o.op === "resize");
+      if (resizeMode.value === "cover" && resizeOp && resizeOp.gravity !== "center") {
+        tokens.push(resizeOp.gravity);
       }
     }
     if (enlarge.checked && resizeMode.value !== "none") tokens.push("enlarge");
@@ -442,10 +455,11 @@ function generateRecipe(tab) {
   // WASM JS tab
   const prettyReq = JSON.stringify(request, null, 2);
   return [
-    `import init, { image_info, transform } from "@tonpc64/vixel-wasm";`,
+    `import init, { blurhash, image_info, transform } from "@tonpc64/vixel-wasm";`,
     ``,
     `await init();`,
     `const info = JSON.parse(image_info(inputBytes));`,
+    `const placeholder = blurhash(inputBytes);`,
     `const outputBytes = transform(inputBytes, JSON.stringify(${prettyReq}));`,
   ].join("\n");
 }
@@ -471,9 +485,19 @@ const PRESETS = {
     resizeMode.value = "cover";
     width.value = "900";
     height.value = "320";
-    gravity.value = "center";
+    gravity.value = "focal";
+    focalX.value = "0.5";
+    focalY.value = "0.35";
     format.value = "jpeg";
     quality.value = "85";
+  },
+  lqip: () => {
+    resetControls();
+    resizeMode.value = "contain";
+    width.value = "32";
+    height.value = "32";
+    format.value = "webp-lossy";
+    quality.value = "40";
   },
   "crisp-sharpen": () => {
     resetControls();
@@ -521,6 +545,8 @@ function resetControls() {
   height.value = "400";
   scale.value = "0.5";
   gravity.value = "center";
+  focalX.value = "0.5";
+  focalY.value = "0.35";
   enlarge.checked = false;
   extractEnabled.checked = false;
   extractLeft.value = "0";
@@ -735,6 +761,7 @@ worker.addEventListener("message", ({ data }) => {
   sizeChange.textContent = Math.abs(change) < 0.05
     ? "Same size"
     : `${Math.abs(change).toFixed(1)}% ${change < 0 ? "smaller" : "larger"}`;
+  outputBlurhash.textContent = data.blurhash ?? "—";
   opsSummary.textContent = labels.length ? labels.join(" → ") : "Format encode only";
   elapsed.textContent = `${data.elapsed.toFixed(1)} ms`;
   outputInfo.hidden = false;

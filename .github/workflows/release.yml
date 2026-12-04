@@ -465,7 +465,6 @@ jobs:
           name: npm-vixel-wasm
       - name: Publish the release version
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           version="${RELEASE_TAG#v}"
