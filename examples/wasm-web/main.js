@@ -301,7 +301,8 @@ function buildPipelineModel() {
   const request = {
     ops,
     output_format: codec,
-    quality: codec === "jpeg" ? q : null,
+    quality: hasQuality ? q : null,
+    lossless: outFmt === "webp",
     strip_metadata: true,
     auto_orient: autoOrient.checked,
   };
@@ -440,17 +441,6 @@ function generateRecipe(tab) {
 
   // WASM JS tab
   const prettyReq = JSON.stringify(request, null, 2);
-  if (outFmt === "webp-lossy") {
-    return [
-      `import init, { image_info, transform_rgba } from "@tonpc64/vixel-wasm";`,
-      `import { encode } from "@jsquash/webp";`,
-      ``,
-      `await init();`,
-      `const info = JSON.parse(image_info(inputBytes));`,
-      `const rgba = transform_rgba(inputBytes, JSON.stringify(${prettyReq}));`,
-      `const webp = await encode({ width: rgba.width, height: rgba.height, data: rgba.into_data() }, { quality: ${q}, method: 2 });`,
-    ].join("\n");
-  }
   return [
     `import init, { image_info, transform } from "@tonpc64/vixel-wasm";`,
     ``,
