@@ -13,9 +13,18 @@ use rgb::FromSlice;
 use std::io::Cursor;
 
 pub fn encode_buffer(
+    buf: PixelBuffer,
+    format: ResolvedFormat,
+    quality: u8,
+) -> Result<Bytes, AppError> {
+    encode_buffer_with_options(buf, format, quality, false)
+}
+
+pub fn encode_buffer_with_options(
     mut buf: PixelBuffer,
     format: ResolvedFormat,
     quality: u8,
+    lossless: bool,
 ) -> Result<Bytes, AppError> {
     let quality = quality.clamp(1, 100);
     let est_cap = (buf.byte_len() / 4).clamp(4096, 4 * 1024 * 1024);
@@ -58,12 +67,26 @@ pub fn encode_buffer(
             })
         }
         ResolvedFormat::Webp => {
-            let color_type = to_extended_color_type(buf.layout);
-            encode_with_scratch(est_cap, |out| {
-                let enc = WebPEncoder::new_lossless(out);
-                enc.write_image(&buf.data, buf.width, buf.height, color_type)
-                    .map_err(|e| AppError::Processing(format!("webp encode error: {e}")))
-            })
+            if lossless {
+                let color_type = to_extended_color_type(buf.layout);
+                encode_with_scratch(est_cap, |out| {
+                    let enc = WebPEncoder::new_lossless(out);
+                    enc.write_image(&buf.data, buf.width, buf.height, color_type)
+                        .map_err(|e| AppError::Processing(format!("webp encode error: {e}")))
+                })
+            } else {
+                buf.ensure_rgb_or_rgba();
+                let mut cfg = webp_lossy::Config::new(f32::from(quality)).with_method(4);
+                cfg.alpha_quality = quality;
+                let enc = webp_lossy::Encoder::new(cfg);
+                let encoded = match buf.layout {
+                    ChannelLayout::Rgb8 => enc.encode_rgb(buf.width, buf.height, &buf.data),
+                    ChannelLayout::Rgba8 => enc.encode_rgba(buf.width, buf.height, &buf.data),
+                    _ => unreachable!("ensure_rgb_or_rgba guarantees Rgb8 or Rgba8"),
+                }
+                .map_err(|e| AppError::Processing(format!("webp lossy encode error: {e}")))?;
+                Ok(Bytes::from(encoded))
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         ResolvedFormat::Avif => {
@@ -170,5 +193,57 @@ mod tests {
         let rgba = PixelBuffer::new(8, 8, ChannelLayout::Rgba8, vec![200u8; 8 * 8 * 4]);
         let out = encode_buffer(rgba, ResolvedFormat::Jpeg, 82).unwrap();
         assert_eq!(decode_dims(&out).2, jpeg_decoder::PixelFormat::RGB24);
+    }
+
+    #[test]
+    fn webp_lossy_respects_quality_alpha_and_lossless_toggle() {
+        // Textured noisy photograph-like buffer so VP8 lossy is meaningfully smaller than lossless VP8L
+        let (w, h) = (128u32, 96u32);
+        let mut noisy = Vec::with_capacity((w * h * 3) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let r = ((x * 37 + y * 13 + (x ^ y) * 7) & 0xFF) as u8;
+                let g = ((x * 19 + y * 53 + (x * y) % 97) & 0xFF) as u8;
+                let b = ((x * 71 + y * 29 + (x + y) * 3) & 0xFF) as u8;
+                noisy.extend_from_slice(&[r, g, b]);
+            }
+        }
+        let buf = PixelBuffer::new(w, h, ChannelLayout::Rgb8, noisy);
+
+        let q35 = encode_buffer_with_options(buf.clone(), ResolvedFormat::Webp, 35, false).unwrap();
+        let q92 = encode_buffer_with_options(buf.clone(), ResolvedFormat::Webp, 92, false).unwrap();
+        let vp8l = encode_buffer_with_options(buf.clone(), ResolvedFormat::Webp, 80, true).unwrap();
+
+        assert_eq!(&q35[..4], b"RIFF");
+        assert_eq!(&q35[12..16], b"VP8 ");
+        assert_eq!(&vp8l[12..16], b"VP8L");
+        assert!(
+            q35.len() < q92.len(),
+            "expected q35 ({}) < q92 ({})",
+            q35.len(),
+            q92.len()
+        );
+        assert!(
+            q92.len() < vp8l.len(),
+            "expected lossy q92 ({}) < lossless VP8L ({})",
+            q92.len(),
+            vp8l.len()
+        );
+
+        let dec_vp8l = image::load_from_memory(&vp8l).unwrap().to_rgb8();
+        assert_eq!(dec_vp8l.into_raw(), buf.data);
+
+        // Semi-transparent RGBA lossy WebP preserves alpha channel via ALPH chunk
+        let mut rgba_data = vec![0u8; 32 * 32 * 4];
+        for (i, px) in rgba_data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *px = [220, 90, 40, if i % 2 == 0 { 255 } else { 64 }];
+        }
+        let rgba_buf = PixelBuffer::new(32, 32, ChannelLayout::Rgba8, rgba_data);
+        let rgba_webp =
+            encode_buffer_with_options(rgba_buf, ResolvedFormat::Webp, 80, false).unwrap();
+        let dec_rgba = image::load_from_memory(&rgba_webp).unwrap().to_rgba8();
+        assert_eq!((dec_rgba.width(), dec_rgba.height()), (32, 32));
+        assert_eq!(dec_rgba.get_pixel(0, 0)[3], 255);
+        assert!((dec_rgba.get_pixel(1, 0)[3] as i16 - 64).abs() <= 4);
     }
 }

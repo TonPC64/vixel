@@ -13,7 +13,7 @@ use crate::config::AppConfig;
 use crate::engine::decode::{ImageMetadata, decode_pixels};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::decode::{InputFormat, sniff_header};
-use crate::engine::encode::encode_buffer;
+use crate::engine::encode::encode_buffer_with_options;
 use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
@@ -124,10 +124,11 @@ impl ImageEngine {
             meta.format.default_output(),
         );
 
-        // Fast-path passthrough: if zero ops, same format, no forced quality re-encode, and orientation==1
+        // Fast-path passthrough: if zero ops, same format, no forced quality/lossless re-encode, and orientation==1
         if req.ops.is_empty()
             && meta.format == InputFormat::Encodable(target_format)
             && req.quality.is_none()
+            && !req.lossless
             && (!req.auto_orient || meta.orientation <= 1)
             && !req.strip_metadata
         {
@@ -295,7 +296,8 @@ pub(crate) fn run_pipeline_sync(
     let buf = run_pipeline_pixels(src_bytes, meta, req, plan, max_alloc_bytes)?;
     let final_w = buf.width;
     let final_h = buf.height;
-    let encoded = encode_buffer(buf, plan.target_format, plan.quality)?;
+    let encoded =
+        encode_buffer_with_options(buf, plan.target_format, plan.quality, plan.lossless)?;
 
     Ok(TransformOutput {
         bytes: encoded,

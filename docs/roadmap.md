@@ -24,12 +24,12 @@ This document tracks the prioritized roadmap for **`TonPC64/vixel`** (building o
 
 ### Priority 1: High-Impact CDN Core & Color Accuracy (`v0.5.0`)
 
-#### 1. Pure-Rust Lossy WebP Encoding (`zenwebp`)
+#### 1. Pure-Rust Lossy WebP Encoding (`webp-lossy`)
 * **Current `v0.4.0` state:** `src/engine/encode.rs` uses `image::codecs::webp::WebPEncoder::new_lossless(out)` and ignores `quality`, producing multi-megabyte WebP files for photographs.
 * **Why it matters:** Lossy VP8 encoding is essential for `OutputFormat::Auto` and `fmt=webp` to deliver smaller payloads than JPEG at `q=75..85`.
 * **Pure-Rust Implementation:**
-  * Integrate **`zenwebp`** (`#![forbid(unsafe_code)]`, SIMD-accelerated SSE2/AVX2/NEON/WASM128, zero `libwebp` C dependency).
-  * Use lossy VP8 encoding scaled by `quality` (`1..=99`) by default, and lossless VP8L when `lossless` is requested or appropriate for palette/alpha graphics.
+  * Integrate **`webp-lossy`** (`#![forbid(unsafe_code)]`, `MIT OR Apache-2.0`, SIMD-accelerated + VP8L compressed alpha, zero `libwebp` C dependency; chosen over AGPL-licensed `zenwebp` to preserve Vixel's `MIT` license and `rust-version = 1.88`).
+  * Use lossy VP8 encoding scaled by `quality` (`1..=100`) by default, and lossless VP8L when `lossless` is requested.
 
 #### 2. RFC 9110 `Accept` Header `q=` Negotiation (`OutputFormat::Auto`)
 * **Current `v0.4.0` state:** `OutputFormat::Auto`, cache-key separation, and `Vary: Accept` already ship in `src/engine/ops.rs` and `src/server/negotiate.rs`, but `negotiate_auto_format()` checks `accept.contains("image/avif")` without parsing quality weights.

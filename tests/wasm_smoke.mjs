@@ -134,6 +134,11 @@ for (const [name, check] of Object.entries(formats)) {
 const lowQ = transform(base, request([], { output_format: "jpeg", quality: 10 }));
 const highQ = transform(base, request([], { output_format: "jpeg", quality: 95 }));
 assert.ok(lowQ.length < highQ.length);
+const lowWebp = transform(base, request([], { output_format: "webp", quality: 25 }));
+const highWebp = transform(base, request([], { output_format: "webp", quality: 92 }));
+const losslessWebp = transform(base, request([], { output_format: "webp", quality: 80, lossless: true }));
+assert.ok(lowWebp.length < highWebp.length);
+assert.ok(highWebp.length < losslessWebp.length);
 
 // transform_rgba returns the same geometry as transform.
 const rgbaOut = transform_rgba(base, request([{ op: "rotate", angle: "Deg90" }]));

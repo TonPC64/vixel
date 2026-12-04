@@ -10,6 +10,7 @@ pub struct ExecutionPlan {
     pub apply_exif_before_ops: bool,
     pub target_format: ResolvedFormat,
     pub quality: u8,
+    pub lossless: bool,
 }
 
 pub fn build_plan(
@@ -90,6 +91,7 @@ pub fn build_plan(
         apply_exif_before_ops: apply_exif,
         target_format: negotiated_format,
         quality,
+        lossless: req.lossless,
     }
 }
 
@@ -163,6 +165,7 @@ mod tests {
             }],
             output_format: OutputFormat::Jpeg,
             quality: Some(80),
+            lossless: false,
             strip_metadata: true,
             auto_orient: true,
         };

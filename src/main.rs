@@ -60,6 +60,9 @@ struct ProcessArgs {
     fit: String,
     #[arg(short, long)]
     quality: Option<u8>,
+    /// Use lossless compression when supported by the target format (e.g. WebP VP8L)
+    #[arg(long)]
+    lossless: bool,
     /// Explicit format override: jpeg, png, webp, avif, gif, tiff
     #[arg(short, long)]
     format: Option<String>,
@@ -103,6 +106,7 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         height,
         fit,
         quality,
+        lossless,
         format,
         rotate,
         blur,
@@ -174,6 +178,7 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         ops,
         output_format: out_fmt,
         quality,
+        lossless,
         strip_metadata: true,
         auto_orient: true,
     };

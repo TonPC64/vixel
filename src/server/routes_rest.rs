@@ -35,6 +35,7 @@ pub struct RestParams {
     pub areaheight: Option<u32>,
 
     pub quality: Option<u8>,
+    pub lossless: Option<bool>,
     #[serde(alias = "format")]
     pub r#type: Option<String>,
     pub nocrop: Option<bool>,
@@ -207,6 +208,7 @@ fn build_transform_from_action(
         ops: Vec::new(),
         output_format: parse_format_param(params.r#type.as_deref())?,
         quality: params.quality,
+        lossless: params.lossless.unwrap_or(false),
         strip_metadata: params.stripmeta.unwrap_or(true),
         auto_orient: true,
     };
@@ -229,6 +231,9 @@ fn build_transform_from_action(
             }
             if let Some(q) = step.params.quality {
                 req.quality = Some(q);
+            }
+            if let Some(lossless) = step.params.lossless {
+                req.lossless = lossless;
             }
             if let Some(op) = single_action_to_op(&step.operation, &step.params)? {
                 req.ops.push(op);

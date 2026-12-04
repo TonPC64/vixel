@@ -152,6 +152,10 @@ pub fn parse_proxy_options(
                 post_ops.push(Operation::Grayscale);
                 continue;
             }
+            "lossless" => {
+                req.lossless = true;
+                continue;
+            }
             "raw" => continue,
             _ => {}
         }

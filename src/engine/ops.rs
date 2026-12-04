@@ -217,6 +217,8 @@ pub struct TransformRequest {
     pub ops: Vec<Operation>,
     pub output_format: OutputFormat,
     pub quality: Option<u8>,
+    #[serde(default)]
+    pub lossless: bool,
     pub strip_metadata: bool,
     pub auto_orient: bool,
 }
@@ -227,6 +229,7 @@ impl Default for TransformRequest {
             ops: Vec::new(),
             output_format: OutputFormat::Auto,
             quality: None,
+            lossless: false,
             strip_metadata: true,
             auto_orient: true,
         }
