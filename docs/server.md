@@ -56,7 +56,7 @@ curl -fsSG http://localhost:8080/info \
 curl -fsS --data-binary @photo.jpg http://localhost:8080/info
 ```
 
-The JSON includes `width`, `height`, `type`, `space`, `hasAlpha`, `channels`, and EXIF `orientation`. The dimensions describe the source before EXIF rotation. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults.
+The JSON includes `width`, `height`, `type`, `space`, `hasAlpha`, `channels`, and EXIF `orientation` (pass `?blurhash=true` to also compute and include `"blurhash"`). The dimensions describe the source before EXIF rotation. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults. Sandboxed `.svg` and `.svgz` inputs report `"type": "svg"` with their intrinsic `viewBox` dimensions (`VIXEL_SVG_FONTS_DIR` / `svg_fonts_dir` optionally loads `.ttf`/`.otf` fonts for `<text>` nodes).
 
 ## Convert HEIC and HEIF photos
 
@@ -85,7 +85,7 @@ curl -fsSG http://localhost:8080/pipeline \
   ]' -o final.webp
 ```
 
-The transform endpoints are `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/thumbnail`, `/rotate`, `/autorotate`, `/flip`, `/flop`, `/blur`, `/sharpen`, `/grayscale`, `/watermark`, and `/convert`. Use `/health` for a status check and `/metrics` for Prometheus metrics.
+The transform endpoints are `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/thumbnail`, `/rotate`, `/autorotate`, `/flip`, `/flop`, `/blur`, `/sharpen`, `/grayscale`, `/watermark`, `/watermarkimage`, `/blurhash`, and `/convert`. Use `/health` for a status check and `/metrics` for Prometheus metrics.
 
 ## Serve a mounted image directory
 
@@ -127,9 +127,9 @@ With a native install, run `vixel-server sign` with the same payload and `VIXEL_
 Use comma-separated options before the source URL.
 
 - Dimensions can be `300x200`, `300x` for width, `x200` for height, `300` for a square, or `0.5x` for a scale factor.
-- Fit options include `cover`, `contain`, `smart`, `exact`, and `enlarge`. The default is `cover`. Use `center`, `top`, `bottom`, a compass direction, or a corner such as `northeast` to position the crop.
-- Use `q80` for quality, `lossless` for lossless WebP (VP8L), `keepmeta` to preserve EXIF/ICC metadata, `r90`, `r180`, or `r270` to rotate, and `fh` or `fv` to flip. Filters and overlays include `blur:2.5`, `sharpen:1.2`, `grayscale`, and `wm:<preset>` (or `wm:<preset>:<opacity>:<pos>:<dx>:<dy>:<scale>` for text or image overlays).
-- Output formats include `jpeg`, `png`, `webp`, `avif`, `gif`, and `tiff`. Use `auto` to negotiate WebP or AVIF via RFC 9110 `Accept` quality-factor (`q=`) weights when enabled in the server configuration (`Vary: Accept` is attached automatically).
+- Fit options include `cover`, `contain`, `smart` (Sobel edge + Shannon entropy + skin/chroma scoring), `exact`, and `enlarge`. The default is `cover`. Use `center`, `top`, `bottom`, a compass direction, a corner such as `northeast`, or a normalized focal point `fp:<0..1>:<0..1>` (e.g. `fp:0.8:0.2`) to position the crop.
+- Use `q80` for quality, `lossless` for lossless WebP (VP8L), `keepmeta` to preserve EXIF/ICC metadata, `lqip` for a compact 32×32 `q40` placeholder image, `r90`, `r180`, or `r270` to rotate, and `fh` or `fv` to flip. Filters and overlays include `blur:2.5`, `sharpen:1.2`, `grayscale`, and `wm:<preset>` (or `wm:<preset>:<opacity>:<pos>:<dx>:<dy>:<scale>` for text or image overlays).
+- Output formats include `jpeg`, `png`, `webp`, `avif`, `gif`, `tiff`, and `blurhash` (or `blurhash:<1..9>x<1..9>` for custom component counts, returned as `text/plain; charset=utf-8`). Use `auto` to negotiate WebP or AVIF via RFC 9110 `Accept` quality-factor (`q=`) weights when enabled in the server configuration (`Vary: Accept` is attached automatically).
 - Wide-gamut inputs (Display P3, AdobeRGB, Rec.2020) are automatically converted to sRGB during decode and reported in `/info` (`"space"`).
 - Sources can be HTTP URLs, paths such as `fs:///banner.jpg` under the configured filesystem root, or S3 URLs such as `s3://bucket/key.jpg`.
 
@@ -156,9 +156,9 @@ All published variants support Linux amd64 and arm64. Use a full version tag to 
 
 | Runtime | Tags |
 | --- | --- |
-| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.5.0-alpine`, `0.5.0-alpine3.24` |
-| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.5.0-alpine3.23` |
-| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.5.0` and `0.5.0-bookworm` |
+| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.6.0-alpine`, `0.6.0-alpine3.24` |
+| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.6.0-alpine3.23` |
+| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.6.0` and `0.6.0-bookworm` |
 
 Run these commands from the Vixel checkout to build the images locally or start the Compose stack. The `full` Compose profile adds Redis and MinIO.
 

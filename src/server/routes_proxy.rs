@@ -161,8 +161,67 @@ pub fn parse_proxy_options(
                 req.strip_metadata = false;
                 continue;
             }
+            "lqip" => {
+                if !has_resize {
+                    width = Some(32);
+                    height = Some(32);
+                    fit = FitMode::Contain;
+                    has_resize = true;
+                }
+                if req.quality.is_none() {
+                    req.quality = Some(40);
+                }
+                continue;
+            }
             "raw" => continue,
             _ => {}
+        }
+
+        // Focal point gravity: `fp:0.8:0.2`
+        if let Some(fp_spec) = lower.strip_prefix("fp:") {
+            let Some((xs, ys)) = fp_spec.split_once(':') else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid focal point '{token}' (expected fp:<x>:<y>)"
+                )));
+            };
+            let (Ok(x), Ok(y)) = (xs.parse::<f32>(), ys.parse::<f32>()) else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid focal point coordinates in '{token}'"
+                )));
+            };
+            if !x.is_finite()
+                || !y.is_finite()
+                || !(0.0..=1.0).contains(&x)
+                || !(0.0..=1.0).contains(&y)
+            {
+                return Err(AppError::BadRequest(format!(
+                    "focal point coordinates in '{token}' must be between 0.0 and 1.0"
+                )));
+            }
+            gravity = Gravity::focal_point(x, y);
+            continue;
+        }
+
+        // BlurHash with custom component grid: `blurhash:4x3` (1..=9)
+        if let Some(bh_spec) = lower.strip_prefix("blurhash:") {
+            let Some((xs, ys)) = bh_spec.split_once('x') else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid blurhash components '{token}' (expected blurhash:<x>x<y>)"
+                )));
+            };
+            let (Ok(cx), Ok(cy)) = (xs.parse::<u8>(), ys.parse::<u8>()) else {
+                return Err(AppError::BadRequest(format!(
+                    "invalid blurhash components in '{token}'"
+                )));
+            };
+            if !(1..=9).contains(&cx) || !(1..=9).contains(&cy) {
+                return Err(AppError::BadRequest(format!(
+                    "blurhash components in '{token}' must be between 1 and 9"
+                )));
+            }
+            req.output_format = OutputFormat::Blurhash;
+            req.blurhash_components = Some((cx, cy));
+            continue;
         }
 
         // Quality: q80
@@ -439,6 +498,40 @@ mod tests {
                 height: None,
                 scale: Some(0.5),
                 fit: FitMode::Cover,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }
+        );
+
+        let fp = parse_proxy_options("200x200,fp:0.8:0.2", &presets).unwrap();
+        assert_eq!(
+            fp.ops[0],
+            Operation::Resize {
+                width: Some(200),
+                height: Some(200),
+                scale: None,
+                fit: FitMode::Cover,
+                gravity: Gravity::focal_point(0.8, 0.2),
+                enlarge: false,
+            }
+        );
+        assert!(parse_proxy_options("200x200,fp:1.5:0.2", &presets).is_err());
+
+        let bh = parse_proxy_options("blurhash:5x4", &presets).unwrap();
+        assert_eq!(bh.output_format, OutputFormat::Blurhash);
+        assert_eq!(bh.blurhash_components, Some((5, 4)));
+        assert!(parse_proxy_options("blurhash:10x3", &presets).is_err());
+
+        let lqip = parse_proxy_options("lqip,webp", &presets).unwrap();
+        assert_eq!(lqip.output_format, OutputFormat::Webp);
+        assert_eq!(lqip.quality, Some(40));
+        assert_eq!(
+            lqip.ops[0],
+            Operation::Resize {
+                width: Some(32),
+                height: Some(32),
+                scale: None,
+                fit: FitMode::Contain,
                 gravity: Gravity::Center,
                 enlarge: false,
             }

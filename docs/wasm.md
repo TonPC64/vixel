@@ -19,7 +19,7 @@ await init();
 const output = resize(input, 800, 600, "webp");
 ```
 
-The Vite example builds Vixel from source and runs it in a Web Worker. It previews the original and resized images, supports iPhone HEIC and HEIF files, and loads a separate encoder for lossy WebP. [Live demo](https://tonpc64.github.io/vixel/) · [Run the example locally](https://github.com/TonPC64/vixel/tree/main/examples/wasm-web/)
+The Vite example builds Vixel from source and runs it in a Web Worker. It previews the original and processed images, computes BlurHash placeholders, supports iPhone HEIC and HEIF files, and encodes both lossy VP8 and lossless VP8L WebP natively in pure Rust. [Live demo](https://tonpc64.github.io/vixel/) · [Run the example locally](https://github.com/TonPC64/vixel/tree/main/examples/wasm-web/)
 
 ## Get the browser bundle
 
@@ -124,7 +124,7 @@ const data = resized.into_data();
 const image = new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width, height);
 ```
 
-Call `resized.free()` if you discard the result before consuming it. The demo passes the pixels directly to jSquash. [Worker source](https://github.com/TonPC64/vixel/blob/main/examples/wasm-web/resize-worker.js)
+Call `resized.free()` if you discard the result before consuming it. [Worker source](https://github.com/TonPC64/vixel/blob/main/examples/wasm-web/resize-worker.js)
 
 ## Read source dimensions
 
@@ -140,15 +140,16 @@ const [width, height] = image_dimensions(input);
 
 For additional source metadata, use `vixel img info` or call the server's `/info` endpoint. [CLI metadata](https://github.com/TonPC64/vixel/blob/main/docs/cli.md#inspect-an-image) · [Server metadata](https://github.com/TonPC64/vixel/blob/main/docs/server.md#inspect-image-metadata)
 
-## Inspect header metadata
+## Inspect header metadata & BlurHash
 
-Version 0.4.0 and newer export `image_info(input)` for zero-pixel-decode metadata inspection. It returns a JSON string with the detected type, dimensions, color space, channel layout, alpha status, and EXIF orientation.
+Version 0.4.0 and newer export `image_info(input)` for zero-pixel-decode metadata inspection, returning a JSON string with the detected type, dimensions, color space, channel layout, alpha status, and EXIF orientation. Version 0.6.0 and newer also export `blurhash(input, componentsX?, componentsY?)` (default `4×3`), using 1/8 scaled JPEG IDCT shrink-on-decode to generate compact BlurHash strings in under a millisecond.
 
 ```js
-import init, { image_info } from "./vixel-web/vixel.js";
+import init, { blurhash, image_info } from "./vixel-web/vixel.js";
 
 await init();
 const info = JSON.parse(image_info(input));
+const placeholder = blurhash(input, 4, 3);
 ```
 
 ## Apply a transform pipeline
@@ -170,16 +171,16 @@ const request = JSON.stringify({
 const output = transform(input, request);
 ```
 
-Supported operation tags are `resize`, `extract`, `rotate`, `fliphorizontal`, `flipvertical`, `grayscale`, `blur`, `sharpen`, `watermarktext`, and `watermarkimage` (with `data:...;base64,...` URI sources). Rotation angles are `"Deg90"`, `"Deg180"`, and `"Deg270"`; fit modes are `contain`, `cover`, `smart`, `exact`, and `scale`; gravity values are lowercase names such as `center`, `northwest`, and `southeast`. Optional request fields include `lossless` (`false` by default; `true` selects lossless WebP VP8L).
+Supported operation tags are `resize`, `extract`, `rotate`, `fliphorizontal`, `flipvertical`, `grayscale`, `blur`, `sharpen`, `watermarktext`, and `watermarkimage` (with `data:...;base64,...` URI sources). Rotation angles are `"Deg90"`, `"Deg180"`, and `"Deg270"`; fit modes are `contain`, `cover`, `smart`, `exact`, and `scale`; gravity values are lowercase names such as `center`, `northwest`, and `southeast`, or normalized focal points `"fp:0.8:0.2"`. Optional request fields include `lossless` (`false` by default; `true` selects lossless WebP VP8L) and `blurhash_components` (`[4, 3]` when `output_format` is `"blurhash"`).
 
 Watermark text uses the built-in 5×7 bitmap font, with uppercase ASCII only. The color is an RGB array and opacity is from `0.05` through `1`.
 
 ## Publish the npm package
 
-For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.5.0`, run the following command.
+For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.6.0`, run the following command.
 
 ```sh
-npm publish ./target/tonpc64-vixel-wasm-0.5.0.tgz --access public
+npm publish ./target/tonpc64-vixel-wasm-0.6.0.tgz --access public
 ```
 
 In the npm package settings, add a GitHub Actions trusted publisher for owner `TonPC64`, repository `vixel`, and workflow `release.yml`. Allow `npm publish` and leave the environment field empty. Subsequent GitHub releases publish the matching version to npm. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)

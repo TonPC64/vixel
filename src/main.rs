@@ -30,17 +30,20 @@ enum Commands {
         command: ImageCommand,
     },
     #[command(hide = true)]
-    Process(ProcessArgs),
+    Process(Box<ProcessArgs>),
 }
 
 #[derive(Subcommand, Debug)]
 enum ImageCommand {
     /// Transform a local image file
-    Process(ProcessArgs),
+    Process(Box<ProcessArgs>),
     /// Print source image metadata as JSON
     Info {
         /// Input image file path
         input: PathBuf,
+        /// Also compute and include a BlurHash placeholder string
+        #[arg(long)]
+        blurhash: bool,
     },
 }
 
@@ -58,6 +61,12 @@ struct ProcessArgs {
     /// Fit mode: cover, contain, smart, exact
     #[arg(long, default_value = "cover")]
     fit: String,
+    /// Crop/anchor gravity: center, north, south, east, west, northeast, northwest, southeast, southwest, or fp:<0..1>:<0..1>
+    #[arg(long, default_value = "center")]
+    gravity: String,
+    /// Allow upscaling smaller images to requested width/height
+    #[arg(long)]
+    enlarge: bool,
     #[arg(short, long)]
     quality: Option<u8>,
     /// Use lossless compression when supported by the target format (e.g. WebP VP8L)
@@ -66,9 +75,12 @@ struct ProcessArgs {
     /// Preserve embedded EXIF and ICC profile metadata in output
     #[arg(long)]
     keep_metadata: bool,
-    /// Explicit format override: jpeg, png, webp, avif, gif, tiff
+    /// Explicit format override: jpeg, png, webp, avif, gif, tiff, blurhash
     #[arg(short, long)]
     format: Option<String>,
+    /// BlurHash component grid (<X>x<Y>, 1..=9, default 4x3) when --format blurhash is used
+    #[arg(long)]
+    blurhash_components: Option<String>,
     #[arg(long)]
     rotate: Option<i32>,
     #[arg(long)]
@@ -101,12 +113,21 @@ fn main() -> anyhow::Result<()> {
         Commands::Img {
             command: ImageCommand::Process(args),
         }
-        | Commands::Process(args) => process(args, &cfg),
+        | Commands::Process(args) => process(*args, &cfg),
         Commands::Img {
-            command: ImageCommand::Info { input },
+            command: ImageCommand::Info { input, blurhash },
         } => {
             let bytes = std::fs::read(input)?;
-            let info = ImageInfo::from(ImageEngine::new(&cfg).inspect(&bytes)?);
+            let engine = ImageEngine::new(&cfg);
+            let mut info = ImageInfo::from(engine.inspect(&bytes)?);
+            if blurhash {
+                let req = TransformRequest {
+                    output_format: OutputFormat::Blurhash,
+                    ..Default::default()
+                };
+                let out = engine.execute_sync(&bytes, &req, None)?;
+                info.blurhash = Some(String::from_utf8(out.bytes.to_vec())?);
+            }
             println!("{}", serde_json::to_string(&info)?);
             Ok(())
         }
@@ -120,10 +141,13 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         width,
         height,
         fit,
+        gravity,
+        enlarge,
         quality,
         lossless,
         keep_metadata,
         format,
+        blurhash_components,
         rotate,
         blur,
         sharpen,
@@ -144,6 +168,8 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         _ => FitMode::Cover,
     };
 
+    let crop_gravity = Gravity::parse_strict(&gravity).map_err(|e| anyhow::anyhow!("{e}"))?;
+
     let mut ops = Vec::new();
     if width.is_some() || height.is_some() {
         ops.push(Operation::Resize {
@@ -151,8 +177,8 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
             height,
             scale: None,
             fit: fit_mode,
-            gravity: Gravity::Center,
-            enlarge: false,
+            gravity: crop_gravity,
+            enlarge,
         });
     }
     if let Some(deg) = rotate {
@@ -206,11 +232,28 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         OutputFormat::Auto
     };
 
+    let parsed_bh_components = if let Some(ref spec) = blurhash_components {
+        let lower = spec.to_ascii_lowercase();
+        let Some((xs, ys)) = lower.split_once('x') else {
+            anyhow::bail!("invalid --blurhash-components '{spec}' (expected <1..9>x<1..9>)");
+        };
+        let cx: u8 = xs.parse()?;
+        let cy: u8 = ys.parse()?;
+        anyhow::ensure!(
+            (1..=9).contains(&cx) && (1..=9).contains(&cy),
+            "--blurhash-components values must be between 1 and 9"
+        );
+        Some((cx, cy))
+    } else {
+        None
+    };
+
     let req = TransformRequest {
         ops,
         output_format: out_fmt,
         quality,
         lossless,
+        blurhash_components: parsed_bh_components,
         strip_metadata: !keep_metadata,
         auto_orient: true,
     };

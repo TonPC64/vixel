@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import init, { image_dimensions, image_info, resize, resize_rgba, transform, transform_rgba } from "../target/vixel-web/vixel.js";
+import init, { blurhash, image_dimensions, image_info, resize, resize_rgba, transform, transform_rgba } from "../target/vixel-web/vixel.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url));
 await init({ module_or_path: await read("../target/vixel-web/vixel_bg.wasm") });
@@ -77,6 +77,20 @@ assert.deepEqual(dims(transform(base, request([resizeOp("cover")]))), [200, 100]
 assert.deepEqual(dims(transform(base, request([resizeOp("smart")]))), [200, 100]);
 assert.deepEqual(dims(transform(base, request([resizeOp("exact")]))), [200, 100]);
 assert.deepEqual(dims(transform(base, request([resizeOp("cover", { gravity: "northwest" })]))), [200, 100]);
+assert.deepEqual(dims(transform(base, request([resizeOp("cover", { gravity: "fp:0.8:0.2" })]))), [200, 100]);
+assert.throws(() => transform(base, request([resizeOp("cover", { gravity: "fp:1.5:0.2" })])), /focal point/);
+
+// BlurHash helper and transform output_format: "blurhash".
+const bhDefault = blurhash(input);
+assert.equal(typeof bhDefault, "string");
+assert.ok(bhDefault.length >= 20);
+const bhCustom = blurhash(input, 5, 4);
+assert.ok(bhCustom.length > bhDefault.length);
+assert.throws(() => blurhash(input, 10, 3), /blurhash components/);
+const bhViaTransform = Buffer.from(
+  transform(base, request([], { output_format: "blurhash", blurhash_components: [4, 3] })),
+).toString("utf8");
+assert.equal(bhViaTransform.length, bhDefault.length);
 assert.deepEqual(
   dims(transform(base, request([resizeOp("contain", { width: null, height: null, scale: 0.5 })]))),
   [200, 112],

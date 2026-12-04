@@ -1,4 +1,5 @@
 import init, {
+  blurhash,
   image_dimensions,
   image_info,
   resize,
@@ -87,6 +88,12 @@ self.addEventListener("message", async ({ data }) => {
     let previewBlob;
     const encodedBytes = await decodeWithHeifFallback(input, (bytes) => transform(bytes, reqJson));
     const [outWidth, outHeight] = image_dimensions(encodedBytes);
+    let hash;
+    try {
+      hash = blurhash(encodedBytes);
+    } catch {
+      hash = undefined;
+    }
 
     // Most browsers other than Safari cannot render image/tiff inside <img>; supply a lossless PNG preview blob.
     if (codec === "tiff") {
@@ -106,6 +113,7 @@ self.addEventListener("message", async ({ data }) => {
       elapsed,
       codec,
       outputDimensions: [outWidth, outHeight],
+      blurhash: hash,
       info,
     });
   } catch (error) {

@@ -186,6 +186,7 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
     let icon_payload2 = "160x100,fit,wm:icon:0.6:southwest:8:6:0.25/fs:///hero.jpg";
     let icon_sig2 = SecurityGuard::sign_path("super-secret-key", icon_payload2);
     let resp_icon2 = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/px/{icon_sig2}/{icon_payload2}"))
@@ -200,6 +201,35 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
         resp_icon2.headers().get(header::CONTENT_TYPE).unwrap(),
         "image/webp"
     );
+
+    // 5b. Signed proxy BlurHash placeholder generation (cached in L1/L2)
+    let bh_payload = "blurhash:4x3/fs:///hero.jpg";
+    let bh_sig = SecurityGuard::sign_path("super-secret-key", bh_payload);
+    let resp_bh = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/px/{bh_sig}/{bh_payload}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_bh.status(), StatusCode::OK);
+    assert_eq!(
+        resp_bh.headers().get(header::CONTENT_TYPE).unwrap(),
+        "text/plain; charset=utf-8"
+    );
+    let bh_str = String::from_utf8(
+        resp_bh
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(bh_str.len() >= 20, "unexpected blurhash '{bh_str}'");
 
     // 6. Fresh server instance with empty L1 recovers entry from L2 Disk cache (`HIT-L2`)
     tokio::time::sleep(std::time::Duration::from_millis(80)).await;

@@ -13,8 +13,8 @@ This document outlines the prioritized feature roadmap for **`TonPC64/vixel`** (
 | **Content Negotiation (`auto`)** | `OutputFormat::Auto` + `Vary: Accept` (`substring` match) | Full RFC 9110 `Accept` quality-factor (`q=`) negotiation | **Resolved in `v0.5.0`**. |
 | **Wide-Gamut Color (Display P3)** | 8-bit `L8` / `La8` / `Rgb8` / `Rgba8` pipeline; ICC ignored | Full `lcms2` ICC color profile management | **Resolved in `v0.5.0`** via `moxcms`. |
 | **Watermarking & Overlays** | Text watermarks (`Operation::WatermarkText`, `wm:<preset>`) | Full multi-layer image & logo compositing | **Resolved in `v0.5.0`** (`Operation::WatermarkImage`). |
-| **Content-Aware Cropping** | `FitMode::Smart` (Sobel + chroma + skin-tone + integral image) | `vips_smartcrop` (entropy + edges + skin tones + focal points) | **Medium-priority enhancement** (Shannon entropy + `fp:x:y` anchors). |
-| **AVIF & Next-Gen Formats** | JPEG, PNG, WebP, GIF, TIFF, HEIC/HEIF decode; AVIF encode only | AVIF decode, SVG (`librsvg`), JPEG XL (`.jxl`), PDF | **Medium-priority gap** (AVIF decode, SVG, and JXL most relevant). |
+| **Content-Aware Cropping** | `FitMode::Smart` (Sobel + chroma + skin-tone + integral image) | `vips_smartcrop` (entropy + edges + skin tones + focal points) | **Resolved in `v0.6.0`** (Shannon entropy + `fp:x:y` anchors). |
+| **AVIF & Next-Gen Formats** | JPEG, PNG, WebP, GIF, TIFF, HEIC/HEIF decode; AVIF encode only | AVIF decode, SVG (`librsvg`), JPEG XL (`.jxl`), PDF | **SVG resolved in `v0.6.0`** (`resvg`); AVIF & JXL decode in `v0.7.0`. |
 | **Animated Media (GIF / WebP)** | Still images only (flattens to first frame) | Frame-by-frame animated GIF/WebP resizing | **Medium-priority gap** for social & UGC apps. |
 | **Large Uncompressed PNG** | Full frame buffer allocation in RAM | Demand-driven scanline/tile streaming | **Architectural trade-off**; mitigated via row-by-row PNG decode. |
 
@@ -53,7 +53,7 @@ This document outlines the prioritized feature roadmap for **`TonPC64/vixel`** (
 
 ---
 
-### Priority 2: Smart Cropping v2, Vector Media & Frontend Ergonomics (`v0.6.0`)
+### Priority 2: Smart Cropping v2, Vector Media & Frontend Ergonomics (`v0.6.0` — Shipped)
 
 #### 5. Smart Crop v2: Shannon Entropy & Focal-Point Anchors (`fp:x:y`)
 * **Current state:** `FitMode::Smart` (`src/engine/smartcrop.rs`) already computes Sobel edge + saturation + skin-tone energy over a $\le 96\text{px}$ grid via a 2D integral image.
@@ -180,7 +180,7 @@ This document outlines the prioritized feature roadmap for **`TonPC64/vixel`** (
 | Target Milestone | Theme | Tracking Issues / Scope | Pure-Rust Crates / Tooling |
 | :--- | :--- | :--- | :--- |
 | **[`v0.5.0`](https://github.com/TonPC64/vixel/milestone/1)** *(Shipped)* | **CDN Core & Color Accuracy** | [#2](https://github.com/TonPC64/vixel/issues/2) Lossy WebP encode, [#3](https://github.com/TonPC64/vixel/issues/3) RFC 9110 `Accept` `q=` negotiation, [#4](https://github.com/TonPC64/vixel/issues/4) ICC (Display P3 $\to$ sRGB) + `strip_metadata`, [#6](https://github.com/TonPC64/vixel/issues/6) `Operation::WatermarkImage` | `webp-lossy`, `moxcms` |
-| **[`v0.6.0`](https://github.com/TonPC64/vixel/milestone/2)** | **Smart Media, Vector & LQIP** | [#5](https://github.com/TonPC64/vixel/issues/5) SmartCrop v2 (Shannon entropy + `fp:x:y`), [#7](https://github.com/TonPC64/vixel/issues/7) SVG rasterization, [#8](https://github.com/TonPC64/vixel/issues/8) BlurHash / LQIP output | `resvg`, `tiny-skia`, `blurhash` |
+| **[`v0.6.0`](https://github.com/TonPC64/vixel/milestone/2)** *(Shipped)* | **Smart Media, Vector & LQIP** | [#5](https://github.com/TonPC64/vixel/issues/5) SmartCrop v2 (Shannon entropy + `fp:x:y`), [#7](https://github.com/TonPC64/vixel/issues/7) SVG rasterization, [#8](https://github.com/TonPC64/vixel/issues/8) BlurHash / LQIP output | `resvg`, `tiny-skia`, `blurhash` |
 | **[`v0.7.0`](https://github.com/TonPC64/vixel/milestone/3)** | **Next-Gen & Streaming Formats** | [#9](https://github.com/TonPC64/vixel/issues/9) Pure-Rust AVIF decode, [#10](https://github.com/TonPC64/vixel/issues/10) Streaming PNG decode, [#11](https://github.com/TonPC64/vixel/issues/11) JPEG XL decode, [#12](https://github.com/TonPC64/vixel/issues/12) Animated GIF/WebP | `rav1d-safe`, `png`, `jxl-oxide`, `gif` |
 | **[`v0.8.0`](https://github.com/TonPC64/vixel/milestone/4)** | **Perceptual Opt & E-Commerce** | [#18](https://github.com/TonPC64/vixel/issues/18) Lossy PNG quantization, [#19](https://github.com/TonPC64/vixel/issues/19) `max_bytes` / auto-quality, [#20](https://github.com/TonPC64/vixel/issues/20) Auto-trim/pad/flatten, [#21](https://github.com/TonPC64/vixel/issues/21) ThumbHash | `quantette`, `thumbhash`, `ssimulacra2` (opt-in) |
 | **[`v0.9.0`](https://github.com/TonPC64/vixel/milestone/5)** | **CDN Protocol & Multi-Cloud Ops** | [#22](https://github.com/TonPC64/vixel/issues/22) `ETag`/`304` & fallback images, [#23](https://github.com/TonPC64/vixel/issues/23) Named presets & `presets_only`, [#24](https://github.com/TonPC64/vixel/issues/24) Prometheus/OTLP & probes, [#25](https://github.com/TonPC64/vixel/issues/25) GCS/Azure origins | `metrics` / `prometheus`, OpenDAL (`gcs`, `azblob`) |

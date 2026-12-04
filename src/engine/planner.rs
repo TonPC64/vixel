@@ -1,16 +1,18 @@
 use crate::engine::decode::{HEIF_DECODE_BYTES_PER_PIXEL, ImageMetadata, InputFormat};
-use crate::engine::ops::{Operation, ResolvedFormat, TransformRequest};
+use crate::engine::ops::{FitMode, Operation, ResolvedFormat, TransformRequest};
 
 /// Execution plan produced before allocating pixel buffers.
 /// Computes JPEG IDCT shrink-on-decode hints and exact peak memory permit size.
 #[derive(Debug, Clone)]
 pub struct ExecutionPlan {
     pub idct_scale_hint: Option<(u16, u16)>,
+    pub svg_raster_size: Option<(u32, u32)>,
     pub estimated_peak_bytes: u64,
     pub apply_exif_before_ops: bool,
     pub target_format: ResolvedFormat,
     pub quality: u8,
     pub lossless: bool,
+    pub blurhash_components: (u8, u8),
 }
 
 pub fn build_plan(
@@ -25,12 +27,14 @@ pub fn build_plan(
     // Inspect the first geometric op: if the pipeline starts directly with a Resize (no prior Extract),
     // and the source is JPEG, we can safely shrink-on-decode via IDCT (1/2, 1/4, 1/8) with 2x Nyquist margin!
     let mut idct_scale_hint = None;
+    let mut svg_raster_size = None;
     let mut post_first_op_pixels = (oriented_w as u64) * (oriented_h as u64);
 
     if let Some(Operation::Resize {
         width,
         height,
         scale,
+        fit,
         enlarge,
         ..
     }) = req
@@ -42,7 +46,36 @@ pub fn build_plan(
             estimate_resize_dims(oriented_w, oriented_h, *width, *height, *scale, *enlarge);
         post_first_op_pixels = (dst_w as u64) * (dst_h as u64);
 
-        if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
+        if meta.format == InputFormat::Svg
+            && !req
+                .ops
+                .iter()
+                .any(|op| matches!(op, Operation::Extract { .. }))
+        {
+            // Rasterize vectors directly at target dimensions before any pixel resampling.
+            let raster_dims = match fit {
+                FitMode::Cover | FitMode::Smart => {
+                    let scale_w = f64::from(dst_w) / f64::from(oriented_w.max(1));
+                    let scale_h = f64::from(dst_h) / f64::from(oriented_h.max(1));
+                    let s = scale_w.max(scale_h);
+                    (
+                        ((f64::from(oriented_w) * s).round() as u32).max(dst_w),
+                        ((f64::from(oriented_h) * s).round() as u32).max(dst_h),
+                    )
+                }
+                FitMode::Contain => {
+                    let scale_w = f64::from(dst_w) / f64::from(oriented_w.max(1));
+                    let scale_h = f64::from(dst_h) / f64::from(oriented_h.max(1));
+                    let s = scale_w.min(scale_h);
+                    (
+                        ((f64::from(oriented_w) * s).round() as u32).max(1),
+                        ((f64::from(oriented_h) * s).round() as u32).max(1),
+                    )
+                }
+                FitMode::Exact => (dst_w, dst_h),
+            };
+            svg_raster_size = Some(raster_dims);
+        } else if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
             // Map target dimensions back to un-oriented JPEG grid if EXIF swaps axes
             let (raw_target_w, raw_target_h) = if apply_exif && matches!(meta.orientation, 5..=8) {
                 (dst_h, dst_w)
@@ -60,10 +93,23 @@ pub fn build_plan(
                 idct_scale_hint = Some((req_w, req_h));
             }
         }
+    } else if negotiated_format == ResolvedFormat::Blurhash
+        && meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg)
+        && !req
+            .ops
+            .iter()
+            .any(|op| matches!(op, Operation::Extract { .. }))
+        && meta.width >= 64
+        && meta.height >= 64
+    {
+        // BlurHash only needs <= 32x32 samples, so shrink-on-decode via 1/8 IDCT!
+        idct_scale_hint = Some((32, 32));
     }
 
-    // Estimate decoded source buffer size after IDCT scaling
-    let decoded_pixels = if let Some((rw, rh)) = idct_scale_hint {
+    // Estimate decoded source buffer size after IDCT scaling or direct SVG rasterization
+    let decoded_pixels = if let Some((rw, rh)) = svg_raster_size {
+        u64::from(rw) * u64::from(rh)
+    } else if let Some((rw, rh)) = idct_scale_hint {
         // jpeg-decoder chooses 1/8, 1/4, or 1/2 >= (rw, rh); worst case is 2x requested hint
         let approx_w = (rw as u64 * 2).min(meta.width as u64);
         let approx_h = (rh as u64 * 2).min(meta.height as u64);
@@ -97,14 +143,18 @@ pub fn build_plan(
     let estimated_peak_bytes = (src_buf_bytes + dst_buf_bytes + max_overlay_bytes).max(512 * 1024);
 
     let quality = req.quality.unwrap_or(default_quality).clamp(1, 100);
+    let (bh_x, bh_y) = req.blurhash_components.unwrap_or((4, 3));
+    let blurhash_components = (bh_x.clamp(1, 9), bh_y.clamp(1, 9));
 
     ExecutionPlan {
         idct_scale_hint,
+        svg_raster_size,
         estimated_peak_bytes,
         apply_exif_before_ops: apply_exif,
         target_format: negotiated_format,
         quality,
         lossless: req.lossless,
+        blurhash_components,
     }
 }
 
@@ -179,6 +229,7 @@ mod tests {
             output_format: OutputFormat::Jpeg,
             quality: Some(80),
             lossless: false,
+            blurhash_components: None,
             strip_metadata: true,
             auto_orient: true,
         };
@@ -222,5 +273,24 @@ mod tests {
         };
         let plan = build_plan(&meta, &req, ResolvedFormat::Jpeg, 82);
         assert_eq!(plan.idct_scale_hint, None);
+    }
+
+    #[test]
+    fn test_planner_uses_idct_hint_for_blurhash() {
+        let meta = ImageMetadata {
+            width: 4000,
+            height: 3000,
+            format: InputFormat::Encodable(ResolvedFormat::Jpeg),
+            channels: 3,
+            has_alpha: false,
+            orientation: 1,
+            space: "srgb",
+        };
+        let req = TransformRequest {
+            output_format: OutputFormat::Blurhash,
+            ..Default::default()
+        };
+        let plan = build_plan(&meta, &req, ResolvedFormat::Blurhash, 82);
+        assert_eq!(plan.idct_scale_hint, Some((32, 32)));
     }
 }

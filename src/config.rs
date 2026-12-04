@@ -38,6 +38,8 @@ pub struct AppConfig {
     pub http_timeout_secs: u64,
     pub http_user_agent: String,
     pub fs_root: Option<PathBuf>,
+    /// Optional directory of `.ttf` / `.otf` / `.ttc` fonts for SVG `<text>` rendering (opt-in to keep container ~15 MB).
+    pub svg_fonts_dir: Option<PathBuf>,
     pub s3: Option<S3Config>,
 
     // L2 Cache
@@ -185,6 +187,7 @@ impl AppConfig {
             http_timeout_secs: 15,
             http_user_agent: format!("vixel/{}", env!("CARGO_PKG_VERSION")),
             fs_root: None,
+            svg_fonts_dir: None,
             s3: None,
             l2_cache: L2CacheConfig::default(),
             watermarks: HashMap::new(),
@@ -283,6 +286,11 @@ impl AppConfig {
             && !v.trim().is_empty()
         {
             self.fs_root = Some(PathBuf::from(v));
+        }
+        if let Ok(v) = std::env::var("VIXEL_SVG_FONTS_DIR")
+            && !v.trim().is_empty()
+        {
+            self.svg_fonts_dir = Some(PathBuf::from(v));
         }
         if let Ok(v) = std::env::var("VIXEL_L2_BACKEND") {
             self.l2_cache.backend = match v.to_ascii_lowercase().as_str() {

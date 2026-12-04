@@ -328,4 +328,73 @@ async fn test_display_p3_icc_conversion_and_metadata_preservation() {
         kept_bytes.windows(6).any(|w| w == b"Exif\0\0"),
         "expected preserved EXIF segment when stripmeta=false"
     );
+
+    // 4. /info?blurhash=true returns inline BlurHash string
+    let bh_info_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/info?blurhash=true")
+                .body(Body::from(make_jpeg(320, 240)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bh_info_resp.status(), StatusCode::OK);
+    let bh_info: serde_json::Value =
+        serde_json::from_slice(&bh_info_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    let bh_str = bh_info["blurhash"].as_str().unwrap();
+    assert!(bh_str.len() >= 20, "unexpected blurhash '{bh_str}'");
+
+    // 5. Sandboxed SVG rasterization (/info + /resize with enlarge -> WebP)
+    let svg_payload = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">
+        <rect width="64" height="32" fill="rgb(10, 140, 230)"/>
+        <image href="file:///etc/passwd" width="10" height="10"/>
+    </svg>"#;
+    let svg_info_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/info")
+                .body(Body::from(Bytes::from_static(svg_payload)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(svg_info_resp.status(), StatusCode::OK);
+    let svg_info: serde_json::Value = serde_json::from_slice(
+        &svg_info_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    assert_eq!(svg_info["type"], "svg");
+    assert_eq!(svg_info["width"], 64);
+    assert_eq!(svg_info["height"], 32);
+
+    let svg_webp_resp = app
+        .oneshot(
+            Request::post("/resize?width=256&height=128&enlarge=true&type=webp")
+                .body(Body::from(Bytes::from_static(svg_payload)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(svg_webp_resp.status(), StatusCode::OK);
+    assert_eq!(
+        svg_webp_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/webp"
+    );
+    let svg_img = image::load_from_memory(
+        &svg_webp_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    assert_eq!((svg_img.width(), svg_img.height()), (256, 128));
 }

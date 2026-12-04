@@ -10,6 +10,7 @@ pub enum OutputFormat {
     Avif,
     Gif,
     Tiff,
+    Blurhash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -21,6 +22,7 @@ pub enum ResolvedFormat {
     Avif,
     Gif,
     Tiff,
+    Blurhash,
 }
 
 impl ResolvedFormat {
@@ -32,6 +34,7 @@ impl ResolvedFormat {
             Self::Avif => "image/avif",
             Self::Gif => "image/gif",
             Self::Tiff => "image/tiff",
+            Self::Blurhash => "text/plain; charset=utf-8",
         }
     }
 
@@ -43,6 +46,7 @@ impl ResolvedFormat {
             Self::Avif => "avif",
             Self::Gif => "gif",
             Self::Tiff => "tiff",
+            Self::Blurhash => "blurhash",
         }
     }
 
@@ -54,6 +58,7 @@ impl ResolvedFormat {
             "avif" => Some(Self::Avif),
             "gif" => Some(Self::Gif),
             "tif" | "tiff" => Some(Self::Tiff),
+            "blurhash" => Some(Self::Blurhash),
             _ => None,
         }
     }
@@ -77,6 +82,7 @@ impl From<ResolvedFormat> for OutputFormat {
             ResolvedFormat::Avif => Self::Avif,
             ResolvedFormat::Gif => Self::Gif,
             ResolvedFormat::Tiff => Self::Tiff,
+            ResolvedFormat::Blurhash => Self::Blurhash,
         }
     }
 }
@@ -95,8 +101,7 @@ pub enum FitMode {
     Exact,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Gravity {
     #[default]
     Center,
@@ -108,21 +113,92 @@ pub enum Gravity {
     NorthWest,
     SouthEast,
     SouthWest,
+    /// Normalized focal point in basis points (`0..=10_000` for `0.0..=1.0`) so `Gravity` stays `Copy + Eq + Hash`.
+    FocalPoint {
+        x_bps: u16,
+        y_bps: u16,
+    },
+}
+
+impl Serialize for Gravity {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Center => serializer.serialize_str("center"),
+            Self::North => serializer.serialize_str("north"),
+            Self::South => serializer.serialize_str("south"),
+            Self::East => serializer.serialize_str("east"),
+            Self::West => serializer.serialize_str("west"),
+            Self::NorthEast => serializer.serialize_str("northeast"),
+            Self::NorthWest => serializer.serialize_str("northwest"),
+            Self::SouthEast => serializer.serialize_str("southeast"),
+            Self::SouthWest => serializer.serialize_str("southwest"),
+            Self::FocalPoint { x_bps, y_bps } => {
+                let x = f64::from(x_bps.min(10_000)) / 10_000.0;
+                let y = f64::from(y_bps.min(10_000)) / 10_000.0;
+                serializer.collect_str(&format_args!("fp:{x:.4}:{y:.4}"))
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Gravity {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse_strict(&s).map_err(serde::de::Error::custom)
+    }
 }
 
 impl Gravity {
-    pub fn from_name(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "top" | "north" => Self::North,
-            "bottom" | "south" => Self::South,
-            "left" | "west" => Self::West,
-            "right" | "east" => Self::East,
-            "northeast" | "top-right" | "topright" => Self::NorthEast,
-            "northwest" | "top-left" | "topleft" => Self::NorthWest,
-            "southeast" | "bottom-right" | "bottomright" => Self::SouthEast,
-            "southwest" | "bottom-left" | "bottomleft" => Self::SouthWest,
-            _ => Self::Center,
+    /// Constructs a normalized focal point from `0.0..=1.0` coordinates.
+    pub fn focal_point(x: f32, y: f32) -> Self {
+        let xb = (x.clamp(0.0, 1.0) * 10_000.0).round() as u16;
+        let yb = (y.clamp(0.0, 1.0) * 10_000.0).round() as u16;
+        Self::FocalPoint {
+            x_bps: xb,
+            y_bps: yb,
         }
+    }
+
+    /// Parses a gravity name or `fp:<x>:<y>` (`0.0..=1.0`), returning `Err` on unknown strings.
+    pub fn parse_strict(s: &str) -> Result<Self, String> {
+        let trimmed = s.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("fp:") {
+            let Some((xs, ys)) = rest.split_once(':') else {
+                return Err(format!(
+                    "invalid focal point '{s}' (expected fp:<0..1>:<0..1>)"
+                ));
+            };
+            let (Ok(x), Ok(y)) = (xs.parse::<f32>(), ys.parse::<f32>()) else {
+                return Err(format!("invalid focal point coordinates in '{s}'"));
+            };
+            if !x.is_finite()
+                || !y.is_finite()
+                || !(0.0..=1.0).contains(&x)
+                || !(0.0..=1.0).contains(&y)
+            {
+                return Err(format!(
+                    "focal point coordinates in '{s}' must be between 0.0 and 1.0"
+                ));
+            }
+            return Ok(Self::focal_point(x, y));
+        }
+        match lower.as_str() {
+            "center" | "centre" => Ok(Self::Center),
+            "top" | "north" => Ok(Self::North),
+            "bottom" | "south" => Ok(Self::South),
+            "left" | "west" => Ok(Self::West),
+            "right" | "east" => Ok(Self::East),
+            "northeast" | "top-right" | "topright" => Ok(Self::NorthEast),
+            "northwest" | "top-left" | "topleft" => Ok(Self::NorthWest),
+            "southeast" | "bottom-right" | "bottomright" => Ok(Self::SouthEast),
+            "southwest" | "bottom-left" | "bottomleft" => Ok(Self::SouthWest),
+            _ => Err(format!("unknown gravity '{s}'")),
+        }
+    }
+
+    pub fn from_name(s: &str) -> Self {
+        Self::parse_strict(s).unwrap_or(Self::Center)
     }
 
     /// Computes `(left, top)` offset for an inner box `(inner_w, inner_h)` inside `(outer_w, outer_h)`.
@@ -135,15 +211,26 @@ impl Gravity {
     ) -> (u32, u32) {
         let rem_w = outer_w.saturating_sub(inner_w);
         let rem_h = outer_h.saturating_sub(inner_h);
+        if let Self::FocalPoint { x_bps, y_bps } = self {
+            let fx = f64::from(x_bps.min(10_000)) / 10_000.0;
+            let fy = f64::from(y_bps.min(10_000)) / 10_000.0;
+            let ideal_x = fx * f64::from(outer_w) - f64::from(inner_w) * 0.5;
+            let ideal_y = fy * f64::from(outer_h) - f64::from(inner_h) * 0.5;
+            let x = (ideal_x.round() as i64).clamp(0, i64::from(rem_w)) as u32;
+            let y = (ideal_y.round() as i64).clamp(0, i64::from(rem_h)) as u32;
+            return (x, y);
+        }
         let x = match self {
             Self::West | Self::NorthWest | Self::SouthWest => 0,
             Self::East | Self::NorthEast | Self::SouthEast => rem_w,
             Self::Center | Self::North | Self::South => rem_w / 2,
+            Self::FocalPoint { .. } => unreachable!(),
         };
         let y = match self {
             Self::North | Self::NorthWest | Self::NorthEast => 0,
             Self::South | Self::SouthWest | Self::SouthEast => rem_h,
             Self::Center | Self::West | Self::East => rem_h / 2,
+            Self::FocalPoint { .. } => unreachable!(),
         };
         (x, y)
     }
@@ -233,6 +320,8 @@ pub struct TransformRequest {
     pub quality: Option<u8>,
     #[serde(default)]
     pub lossless: bool,
+    #[serde(default)]
+    pub blurhash_components: Option<(u8, u8)>,
     pub strip_metadata: bool,
     pub auto_orient: bool,
 }
@@ -244,6 +333,7 @@ impl Default for TransformRequest {
             output_format: OutputFormat::Auto,
             quality: None,
             lossless: false,
+            blurhash_components: None,
             strip_metadata: true,
             auto_orient: true,
         }
@@ -261,6 +351,16 @@ mod tests {
         assert_eq!(Gravity::SouthEast.align_offset(100, 80, 40, 20), (60, 60));
         assert_eq!(Gravity::North.align_offset(100, 80, 40, 20), (30, 0));
         assert_eq!(Gravity::West.align_offset(100, 80, 40, 20), (0, 30));
+        // FocalPoint (0.8, 0.2) on 100x80 with 40x20 crop: ideal=(80-20=60, 16-10=6)
+        assert_eq!(
+            Gravity::from_name("fp:0.8:0.2").align_offset(100, 80, 40, 20),
+            (60, 6)
+        );
+        // Clamped to image bounds
+        assert_eq!(
+            Gravity::focal_point(1.0, 0.0).align_offset(100, 80, 40, 20),
+            (60, 0)
+        );
     }
 
     #[test]

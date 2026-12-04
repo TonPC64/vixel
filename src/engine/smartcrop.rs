@@ -101,7 +101,8 @@ pub fn find_smart_crop(src: &PixelBuffer, dst_w: u32, dst_h: u32) -> (f64, f64, 
                 0.0
             };
 
-            let energy = (edge * 0.75 + chroma_bonus[y * gw + x]) as f64;
+            let entropy = local_shannon_entropy(&luma, gw, gh, x, y);
+            let energy = (edge * 0.55 + entropy * 0.25 + chroma_bonus[y * gw + x]) as f64;
             row_sum += energy;
             sat_table[(y + 1) * stride + (x + 1)] = sat_table[y * stride + (x + 1)] + row_sum;
         }
@@ -153,6 +154,32 @@ pub fn find_smart_crop(src: &PixelBuffer, dst_w: u32, dst_h: u32) -> (f64, f64, 
     (left.max(0.0), top.max(0.0), crop_w, crop_h)
 }
 
+/// Computes normalized local 8-bin Shannon entropy (`0.0..=1.0`) over a 3x3 neighborhood
+/// so textured regions without sharp Sobel edges (foliage, fabric, hair) still score well.
+#[inline]
+fn local_shannon_entropy(luma: &[f32], gw: usize, gh: usize, cx: usize, cy: usize) -> f32 {
+    if cx == 0 || cy == 0 || cx + 1 >= gw || cy + 1 >= gh {
+        return 0.0;
+    }
+    let mut bins = [0u8; 8];
+    for dy in [cy - 1, cy, cy + 1] {
+        let row = dy * gw;
+        for dx in [cx - 1, cx, cx + 1] {
+            let bin = ((luma[row + dx] * (8.0 / 256.0)) as usize).min(7);
+            bins[bin] += 1;
+        }
+    }
+    // 3x3 window has 9 samples: H = -sum((c/9) * log2(c/9)) / log2(8)
+    let mut h = 0.0f32;
+    for &c in &bins {
+        if c > 0 {
+            let p = f32::from(c) / 9.0;
+            h -= p * p.log2();
+        }
+    }
+    (h / 3.0).clamp(0.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +210,27 @@ mod tests {
         assert_eq!(top, 0.0);
         // Should shift strongly right (past center x=50) toward the active subject at x=155..195
         assert!(left > 75.0, "expected smartcrop left > 75.0, got {left}");
+    }
+
+    #[test]
+    fn test_smartcrop_entropy_distinguishes_textured_subject_from_flat_bg() {
+        // 200x100 grayscale image: flat gray everywhere except a low-contrast multi-tone textured patch on the left (x=5..45)
+        let w = 200u32;
+        let h = 100u32;
+        let mut data = vec![120u8; (w * h) as usize];
+        for y in 15..85u32 {
+            for x in 5..45u32 {
+                // Multi-level texture across 8 luma bins (modest local contrast, rich Shannon entropy)
+                data[(y * w + x) as usize] = (((x * 17 + y * 31) % 8) * 32 + 12) as u8;
+            }
+        }
+        let buf = PixelBuffer::new(w, h, ChannelLayout::L8, data);
+        let (left, top, cw, ch) = find_smart_crop(&buf, 80, 80);
+        assert_eq!((cw.round() as u32, ch.round() as u32), (100, 100));
+        assert_eq!(top, 0.0);
+        assert!(
+            left < 25.0,
+            "expected smartcrop to shift left toward textured region, got {left}"
+        );
     }
 }

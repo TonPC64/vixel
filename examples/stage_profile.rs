@@ -176,6 +176,7 @@ fn main() {
             output_format: OutputFormat::Jpeg,
             quality: Some(82),
             lossless: false,
+            blurhash_components: None,
             strip_metadata: true,
             auto_orient: true,
         };

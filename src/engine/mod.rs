@@ -7,6 +7,8 @@ pub mod ops;
 pub mod planner;
 pub mod resize;
 pub mod smartcrop;
+#[cfg(feature = "svg")]
+pub mod svg;
 pub mod watermark;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -14,7 +16,7 @@ use crate::config::AppConfig;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::decode::sniff_header;
 use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels};
-use crate::engine::encode::encode_buffer_full;
+use crate::engine::encode::encode_buffer_with_plan;
 use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
@@ -43,6 +45,12 @@ pub struct TransformOutput {
     pub height: u32,
 }
 
+#[cfg(feature = "svg")]
+pub type SvgFontDb = Arc<resvg::usvg::fontdb::Database>;
+#[cfg(not(feature = "svg"))]
+#[derive(Debug, Clone, Default)]
+pub struct SvgFontDb;
+
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 pub struct ImageEngine {
@@ -55,6 +63,7 @@ pub struct ImageEngine {
     worker_semaphore: Arc<Semaphore>,
     memory_semaphore: Arc<Semaphore>,
     total_memory_permits: u32,
+    svg_fonts: SvgFontDb,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -63,6 +72,11 @@ impl ImageEngine {
         let workers = cfg.workers.max(1);
         let total_memory_permits =
             (cfg.pixel_budget_bytes / PERMIT_UNIT_BYTES).clamp(16, u32::MAX as u64 / 2) as u32;
+
+        #[cfg(feature = "svg")]
+        let svg_fonts = svg::load_font_database(cfg.svg_fonts_dir.as_deref());
+        #[cfg(not(feature = "svg"))]
+        let svg_fonts = SvgFontDb;
 
         Self {
             max_src_dimension: cfg.max_src_dimension,
@@ -74,6 +88,7 @@ impl ImageEngine {
             worker_semaphore: Arc::new(Semaphore::new(workers)),
             memory_semaphore: Arc::new(Semaphore::new(total_memory_permits as usize)),
             total_memory_permits,
+            svg_fonts,
         }
     }
 
@@ -187,8 +202,17 @@ impl ImageEngine {
             .map_err(|_| AppError::Internal("worker semaphore closed".into()))?;
 
         let max_alloc = self.pixel_budget_bytes;
+        let svg_fonts = self.svg_fonts.clone();
         let out = tokio::task::spawn_blocking(move || {
-            run_pipeline_sync_with_overlays(&src_bytes, &meta, &req, &plan, max_alloc, &overlays)
+            run_pipeline_sync_with_overlays(
+                &src_bytes,
+                &meta,
+                &req,
+                &plan,
+                max_alloc,
+                &overlays,
+                Some(&svg_fonts),
+            )
         })
         .await
         .map_err(|e| AppError::Internal(format!("worker task panicked: {e}")))??;
@@ -251,6 +275,7 @@ impl ImageEngine {
             &plan,
             self.pixel_budget_bytes,
             &overlays,
+            Some(&self.svg_fonts),
         )
     }
 }
@@ -268,7 +293,30 @@ pub(crate) fn resolve_target_format(
         OutputFormat::Avif => ResolvedFormat::Avif,
         OutputFormat::Gif => ResolvedFormat::Gif,
         OutputFormat::Tiff => ResolvedFormat::Tiff,
+        OutputFormat::Blurhash => ResolvedFormat::Blurhash,
     }
+}
+
+#[cfg(feature = "svg")]
+fn decode_svg_pixels(
+    src_bytes: &[u8],
+    target_size: Option<(u32, u32)>,
+    max_alloc_bytes: u64,
+    svg_fonts: Option<&SvgFontDb>,
+) -> Result<buffer::PixelBuffer, AppError> {
+    svg::rasterize_svg(src_bytes, target_size, max_alloc_bytes, svg_fonts)
+}
+
+#[cfg(not(feature = "svg"))]
+fn decode_svg_pixels(
+    _src_bytes: &[u8],
+    _target_size: Option<(u32, u32)>,
+    _max_alloc_bytes: u64,
+    _svg_fonts: Option<&SvgFontDb>,
+) -> Result<buffer::PixelBuffer, AppError> {
+    Err(AppError::UnsupportedFormat(
+        "SVG support is disabled in this build".into(),
+    ))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -280,7 +328,7 @@ pub(crate) fn run_pipeline_pixels(
     max_alloc_bytes: u64,
 ) -> Result<buffer::PixelBuffer, AppError> {
     let empty = OverlayMap::new();
-    run_pipeline_pixels_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, &empty)
+    run_pipeline_pixels_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, &empty, None)
 }
 
 pub(crate) fn run_pipeline_pixels_with_overlays(
@@ -290,8 +338,14 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
     plan: &planner::ExecutionPlan,
     max_alloc_bytes: u64,
     overlays: &OverlayMap,
+    svg_fonts: Option<&SvgFontDb>,
 ) -> Result<buffer::PixelBuffer, AppError> {
-    let mut buf = decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?;
+    let decoded_bytes = if meta.format == InputFormat::Svg {
+        decode_svg_pixels(src_bytes, plan.svg_raster_size, max_alloc_bytes, svg_fonts)?
+    } else {
+        decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?
+    };
+    let mut buf = decoded_bytes;
 
     if plan.apply_exif_before_ops {
         buf = filter::apply_exif_orientation(buf, meta.orientation);
@@ -396,7 +450,7 @@ pub(crate) fn run_pipeline_sync(
     max_alloc_bytes: u64,
 ) -> Result<TransformOutput, AppError> {
     let empty = OverlayMap::new();
-    run_pipeline_sync_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, &empty)
+    run_pipeline_sync_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, &empty, None)
 }
 
 pub(crate) fn run_pipeline_sync_with_overlays(
@@ -406,9 +460,17 @@ pub(crate) fn run_pipeline_sync_with_overlays(
     plan: &planner::ExecutionPlan,
     max_alloc_bytes: u64,
     overlays: &OverlayMap,
+    svg_fonts: Option<&SvgFontDb>,
 ) -> Result<TransformOutput, AppError> {
-    let buf =
-        run_pipeline_pixels_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, overlays)?;
+    let buf = run_pipeline_pixels_with_overlays(
+        src_bytes,
+        meta,
+        req,
+        plan,
+        max_alloc_bytes,
+        overlays,
+        svg_fonts,
+    )?;
     let final_w = buf.width;
     let final_h = buf.height;
 
@@ -418,6 +480,10 @@ pub(crate) fn run_pipeline_sync_with_overlays(
             InputFormat::Heic | InputFormat::Heif => {
                 color::inspect_heif_color_and_metadata(src_bytes, true)
             }
+            InputFormat::Svg => color::SourceColorAndMetadata {
+                space: "srgb",
+                ..Default::default()
+            },
         };
         let converted_to_srgb = !matches!(meta.space, "srgb" | "b-w");
         let orientation_applied = plan.apply_exif_before_ops
@@ -432,11 +498,12 @@ pub(crate) fn run_pipeline_sync_with_overlays(
         None
     };
 
-    let encoded = encode_buffer_full(
+    let encoded = encode_buffer_with_plan(
         buf,
         plan.target_format,
         plan.quality,
         plan.lossless,
+        plan.blurhash_components,
         preserved_meta.as_ref(),
     )?;
 
