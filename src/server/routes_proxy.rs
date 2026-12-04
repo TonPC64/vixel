@@ -68,10 +68,11 @@ pub async fn handle_proxy(
         .cache
         .get_or_compute(cache_key, bypass, move || async move {
             let _slot = state_clone.engine.acquire_pipeline_slot().await?;
+            let overlays = state_clone.resolve_watermark_overlays(&req).await?;
             let src_bytes = state_clone.sources.fetch(&source_ref).await?;
             state_clone
                 .engine
-                .execute(src_bytes, req, preferred_auto)
+                .execute_with_overlays(src_bytes, req, preferred_auto, overlays)
                 .await
         })
         .await?;
@@ -202,20 +203,69 @@ pub fn parse_proxy_options(
             continue;
         }
 
-        // Named watermark preset: wm:copyright
-        if let Some(wm_name) = token
+        // Named watermark preset: `wm:copyright` or `wm:logo:0.75:southeast:16:12:0.2`
+        if let Some(wm_spec) = token
             .strip_prefix("wm:")
             .or_else(|| token.strip_prefix("WM:"))
         {
+            let mut parts = wm_spec.split(':');
+            let wm_name = parts.next().unwrap_or("");
             let preset = presets.get(wm_name).ok_or_else(|| {
                 AppError::BadRequest(format!("unknown watermark preset '{wm_name}'"))
             })?;
+            if preset.image.is_none() && preset.text.is_none() {
+                return Err(AppError::BadRequest(format!(
+                    "watermark preset '{wm_name}' has neither 'image' nor 'text' configured"
+                )));
+            }
+
+            let wm_opacity = match parts.next().filter(|s| !s.is_empty()) {
+                Some(s) => s.parse::<f32>().map_err(|_| {
+                    AppError::BadRequest(format!("invalid watermark opacity '{s}'"))
+                })?,
+                None => preset.opacity,
+            };
+            let wm_gravity = match parts.next().filter(|s| !s.is_empty()) {
+                Some(pos) => Gravity::from_name(pos),
+                None => Gravity::from_name(&preset.position),
+            };
+            let wm_dx = match parts.next().filter(|s| !s.is_empty()) {
+                Some(s) => s.parse::<i32>().map_err(|_| {
+                    AppError::BadRequest(format!("invalid watermark x_offset '{s}'"))
+                })?,
+                None => preset.x_offset,
+            };
+            let wm_dy = match parts.next().filter(|s| !s.is_empty()) {
+                Some(s) => s.parse::<i32>().map_err(|_| {
+                    AppError::BadRequest(format!("invalid watermark y_offset '{s}'"))
+                })?,
+                None => preset.y_offset,
+            };
+            let wm_scale = match parts.next().filter(|s| !s.is_empty()) {
+                Some(s) => s
+                    .parse::<f32>()
+                    .map_err(|_| AppError::BadRequest(format!("invalid watermark scale '{s}'")))?,
+                None => preset.scale,
+            };
+
+            if let Some(ref img_src) = preset.image {
+                post_ops.push(Operation::WatermarkImage {
+                    source: format!("preset:{wm_name}:{img_src}"),
+                    opacity: wm_opacity,
+                    gravity: wm_gravity,
+                    scale: wm_scale,
+                    x_offset: wm_dx,
+                    y_offset: wm_dy,
+                    x_offset_pct: preset.x_offset_pct,
+                    y_offset_pct: preset.y_offset_pct,
+                });
+            }
             if let Some(ref text) = preset.text {
                 post_ops.push(Operation::WatermarkText {
                     text: text.clone(),
-                    opacity: preset.opacity,
-                    gravity: Gravity::from_name(&preset.position),
-                    scale: preset.scale,
+                    opacity: wm_opacity,
+                    gravity: wm_gravity,
+                    scale: wm_scale,
                     color: [255, 255, 255],
                 });
             }
@@ -314,17 +364,43 @@ mod tests {
                 opacity: 0.5,
                 position: "southeast".into(),
                 scale: 0.05,
+                ..Default::default()
+            },
+        );
+        presets.insert(
+            "badge".to_string(),
+            WatermarkPreset {
+                image: Some("fs:///badge.png".into()),
+                opacity: 0.8,
+                position: "northeast".into(),
+                scale: 0.2,
+                x_offset: 8,
+                y_offset: 10,
+                ..Default::default()
             },
         );
 
         let req = parse_proxy_options(
-            "300x200,smart,enlarge,q85,r90,fh,blur:1.5,sharpen:0.8,grayscale,wm:logo,webp",
+            "300x200,smart,enlarge,q85,r90,fh,blur:1.5,sharpen:0.8,grayscale,wm:logo,wm:badge:0.6:southwest:14:18:0.25,webp",
             &presets,
         )
         .unwrap();
         assert_eq!(req.quality, Some(85));
         assert_eq!(req.output_format, OutputFormat::Webp);
-        assert_eq!(req.ops.len(), 7);
+        assert_eq!(req.ops.len(), 8);
+        assert_eq!(
+            req.ops[7],
+            Operation::WatermarkImage {
+                source: "preset:badge:fs:///badge.png".into(),
+                opacity: 0.6,
+                gravity: Gravity::SouthWest,
+                scale: 0.25,
+                x_offset: 14,
+                y_offset: 18,
+                x_offset_pct: 0.0,
+                y_offset_pct: 0.0,
+            }
+        );
 
         let sq = parse_proxy_options("256,fit", &presets).unwrap();
         assert_eq!(

@@ -7,7 +7,10 @@ pub mod routes_system;
 use crate::cache::TieredCache;
 use crate::cgroup::SystemResources;
 use crate::config::AppConfig;
-use crate::engine::ImageEngine;
+use crate::engine::buffer::PixelBuffer;
+use crate::engine::ops::{Operation, TransformRequest};
+use crate::engine::{ImageEngine, OverlayMap, watermark};
+use crate::error::AppError;
 use crate::server::auth::SecurityGuard;
 use crate::source::SourceResolver;
 use axum::{
@@ -27,6 +30,7 @@ pub struct AppState {
     pub engine: ImageEngine,
     pub sources: SourceResolver,
     pub cache: TieredCache,
+    pub watermark_cache: moka::future::Cache<String, Arc<PixelBuffer>>,
     pub security: SecurityGuard,
     pub prom_handle: Option<PrometheusHandle>,
     pub started_at: Instant,
@@ -42,6 +46,12 @@ impl AppState {
         let sources = SourceResolver::new(&config)?;
         let cache = TieredCache::new(&config)?;
         let security = SecurityGuard::new(&config);
+        let wm_cap = (config.l1_cache_bytes / 4).clamp(4 * 1024 * 1024, 32 * 1024 * 1024);
+        let watermark_cache = moka::future::Cache::builder()
+            .max_capacity(wm_cap)
+            .weigher(|_k: &String, v: &Arc<PixelBuffer>| v.byte_len().min(u32::MAX as usize) as u32)
+            .time_to_live(Duration::from_secs(3600))
+            .build();
 
         Ok(Arc::new(Self {
             config,
@@ -49,10 +59,86 @@ impl AppState {
             engine,
             sources,
             cache,
+            watermark_cache,
             security,
             prom_handle,
             started_at: Instant::now(),
         }))
+    }
+
+    /// Resolves and decodes `Operation::WatermarkImage` overlays through the bounded L1 `moka` cache.
+    pub async fn resolve_watermark_overlays(
+        &self,
+        req: &TransformRequest,
+    ) -> Result<OverlayMap, AppError> {
+        let mut overlays = OverlayMap::new();
+        for op in &req.ops {
+            let Operation::WatermarkImage { source, .. } = op else {
+                continue;
+            };
+            if overlays.contains_key(source) || source.starts_with("data:") {
+                continue;
+            }
+            let src_key = source.clone();
+            let buf = self
+                .watermark_cache
+                .try_get_with(src_key, async {
+                    let bytes = self.fetch_watermark_source(source).await?;
+                    let max_dim = self.config.max_src_dimension;
+                    let max_px = self.config.max_src_pixels;
+                    let budget = self.config.pixel_budget_bytes;
+                    let decoded = tokio::task::spawn_blocking(move || {
+                        watermark::decode_overlay_bytes(&bytes, max_dim, max_px, budget)
+                    })
+                    .await
+                    .map_err(|e| AppError::Internal(format!("watermark decode task panicked: {e}")))??;
+                    Ok::<_, AppError>(Arc::new(decoded))
+                })
+                .await
+                .map_err(|e| (*e).clone())?;
+            overlays.insert(source.clone(), buf);
+        }
+        Ok(overlays)
+    }
+
+    async fn fetch_watermark_source(&self, source: &str) -> Result<bytes::Bytes, AppError> {
+        if let Some(rest) = source.strip_prefix("preset:") {
+            let (preset_name, expected_src) = rest.split_once(':').ok_or_else(|| {
+                AppError::BadRequest("malformed watermark preset reference".into())
+            })?;
+            let preset = self.config.watermarks.get(preset_name).ok_or_else(|| {
+                AppError::Forbidden(format!("unknown watermark preset '{preset_name}'"))
+            })?;
+            if preset.image.as_deref() != Some(expected_src) {
+                return Err(AppError::Forbidden(
+                    "watermark preset source mismatch".into(),
+                ));
+            }
+            if expected_src.starts_with("http://")
+                || expected_src.starts_with("https://")
+                || expected_src.starts_with("http:/")
+                || expected_src.starts_with("https:/")
+                || expected_src.starts_with("s3:/")
+                || expected_src.starts_with("fs:/")
+            {
+                let src_ref = self.sources.parse_proxy_target(expected_src)?;
+                return self.sources.fetch(&src_ref).await;
+            }
+            let raw = tokio::fs::read(expected_src).await.map_err(|e| {
+                AppError::NotFound(format!(
+                    "failed to read preset watermark file '{expected_src}': {e}"
+                ))
+            })?;
+            if raw.len() > self.sources.max_src_bytes() {
+                return Err(AppError::PayloadTooLarge(
+                    "preset watermark file exceeds max_src_bytes".into(),
+                ));
+            }
+            return Ok(bytes::Bytes::from(raw));
+        }
+
+        let src_ref = self.sources.parse_proxy_target(source)?;
+        self.sources.fetch(&src_ref).await
     }
 }
 
@@ -142,8 +228,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/info",
             get(routes_rest::handle_info).post(routes_rest::handle_info),
         )
-        // Alias POST /watermarkimage for compatibility
-        .route("/watermarkimage", post(routes_rest::handle_watermark))
+        // Image overlay watermarking endpoint (GET & POST)
+        .route(
+            "/watermarkimage",
+            get(routes_rest::handle_watermark_image).post(routes_rest::handle_watermark_image),
+        )
         .layer(DefaultBodyLimit::max(body_limit))
         .layer(TimeoutLayer::with_status_code(
             http::StatusCode::GATEWAY_TIMEOUT,

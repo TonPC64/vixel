@@ -20,12 +20,15 @@ use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformReque
 use crate::engine::planner::build_plan;
 use crate::error::AppError;
 use bytes::Bytes;
-#[cfg(not(target_arch = "wasm32"))]
+use std::collections::HashMap;
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::sync::Semaphore;
+
+/// Pre-resolved watermark overlays keyed by `Operation::WatermarkImage::source`.
+pub type OverlayMap = HashMap<String, Arc<buffer::PixelBuffer>>;
 
 /// Granularity for the byte-weighted pixel memory semaphore: 1 permit = 64 KiB of live pixel buffers.
 /// Using 64 KiB chunks allows up to 256 TiB budgets inside Tokio's `u32` `acquire_many` permit API!
@@ -117,6 +120,18 @@ impl ImageEngine {
         req: TransformRequest,
         preferred_auto_format: Option<ResolvedFormat>,
     ) -> Result<TransformOutput, AppError> {
+        self.execute_with_overlays(src_bytes, req, preferred_auto_format, OverlayMap::new())
+            .await
+    }
+
+    /// Executes the pipeline with pre-resolved L1-cached watermark image overlays.
+    pub async fn execute_with_overlays(
+        &self,
+        src_bytes: Bytes,
+        req: TransformRequest,
+        preferred_auto_format: Option<ResolvedFormat>,
+        overlays: OverlayMap,
+    ) -> Result<TransformOutput, AppError> {
         let start = Instant::now();
         let meta = self.inspect(&src_bytes)?;
         let target_format = Self::resolve_output_format(
@@ -173,7 +188,7 @@ impl ImageEngine {
 
         let max_alloc = self.pixel_budget_bytes;
         let out = tokio::task::spawn_blocking(move || {
-            run_pipeline_sync(&src_bytes, &meta, &req, &plan, max_alloc)
+            run_pipeline_sync_with_overlays(&src_bytes, &meta, &req, &plan, max_alloc, &overlays)
         })
         .await
         .map_err(|e| AppError::Internal(format!("worker task panicked: {e}")))??;
@@ -200,8 +215,43 @@ impl ImageEngine {
             preferred_auto_format,
             meta.format.default_output(),
         );
+        let mut overlays = OverlayMap::new();
+        for op in &req.ops {
+            if let Operation::WatermarkImage { source, .. } = op
+                && !overlays.contains_key(source)
+            {
+                let ov = if source.starts_with("data:") {
+                    watermark::decode_data_uri_overlay(
+                        source,
+                        self.max_src_dimension,
+                        self.max_src_pixels,
+                        self.pixel_budget_bytes,
+                    )?
+                } else {
+                    let bytes = std::fs::read(source).map_err(|e| {
+                        AppError::BadRequest(format!(
+                            "failed to read watermark image '{source}': {e}"
+                        ))
+                    })?;
+                    watermark::decode_overlay_bytes(
+                        &bytes,
+                        self.max_src_dimension,
+                        self.max_src_pixels,
+                        self.pixel_budget_bytes,
+                    )?
+                };
+                overlays.insert(source.clone(), Arc::new(ov));
+            }
+        }
         let plan = build_plan(&meta, req, target_format, self.default_quality);
-        run_pipeline_sync(src_bytes, &meta, req, &plan, self.pixel_budget_bytes)
+        run_pipeline_sync_with_overlays(
+            src_bytes,
+            &meta,
+            req,
+            &plan,
+            self.pixel_budget_bytes,
+            &overlays,
+        )
     }
 }
 
@@ -227,6 +277,18 @@ pub(crate) fn run_pipeline_pixels(
     req: &TransformRequest,
     plan: &planner::ExecutionPlan,
     max_alloc_bytes: u64,
+) -> Result<buffer::PixelBuffer, AppError> {
+    let empty = OverlayMap::new();
+    run_pipeline_pixels_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, &empty)
+}
+
+pub(crate) fn run_pipeline_pixels_with_overlays(
+    src_bytes: &[u8],
+    meta: &ImageMetadata,
+    req: &TransformRequest,
+    plan: &planner::ExecutionPlan,
+    max_alloc_bytes: u64,
+    overlays: &OverlayMap,
 ) -> Result<buffer::PixelBuffer, AppError> {
     let mut buf = decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?;
 
@@ -281,12 +343,50 @@ pub(crate) fn run_pipeline_pixels(
                 watermark::apply_text_watermark(&mut buf, text, *opacity, *gravity, *scale, *color);
                 buf
             }
+            Operation::WatermarkImage {
+                source,
+                opacity,
+                gravity,
+                scale,
+                x_offset,
+                y_offset,
+                x_offset_pct,
+                y_offset_pct,
+            } => {
+                let ov_cow = if let Some(cached) = overlays.get(source) {
+                    std::borrow::Cow::Borrowed(cached.as_ref())
+                } else if source.starts_with("data:") {
+                    std::borrow::Cow::Owned(watermark::decode_data_uri_overlay(
+                        source,
+                        8192,
+                        16_000_000,
+                        max_alloc_bytes,
+                    )?)
+                } else {
+                    return Err(AppError::BadRequest(format!(
+                        "unresolved watermark image source '{source}'"
+                    )));
+                };
+                watermark::apply_image_watermark(
+                    &mut buf,
+                    &ov_cow,
+                    *opacity,
+                    *gravity,
+                    *scale,
+                    *x_offset,
+                    *y_offset,
+                    *x_offset_pct,
+                    *y_offset_pct,
+                )?;
+                buf
+            }
         };
     }
 
     Ok(buf)
 }
 
+#[allow(dead_code)]
 pub(crate) fn run_pipeline_sync(
     src_bytes: &[u8],
     meta: &ImageMetadata,
@@ -294,7 +394,26 @@ pub(crate) fn run_pipeline_sync(
     plan: &planner::ExecutionPlan,
     max_alloc_bytes: u64,
 ) -> Result<TransformOutput, AppError> {
-    let buf = run_pipeline_pixels(src_bytes, meta, req, plan, max_alloc_bytes)?;
+    let empty = OverlayMap::new();
+    run_pipeline_sync_with_overlays(src_bytes, meta, req, plan, max_alloc_bytes, &empty)
+}
+
+pub(crate) fn run_pipeline_sync_with_overlays(
+    src_bytes: &[u8],
+    meta: &ImageMetadata,
+    req: &TransformRequest,
+    plan: &planner::ExecutionPlan,
+    max_alloc_bytes: u64,
+    overlays: &OverlayMap,
+) -> Result<TransformOutput, AppError> {
+    let buf = run_pipeline_pixels_with_overlays(
+        src_bytes,
+        meta,
+        req,
+        plan,
+        max_alloc_bytes,
+        overlays,
+    )?;
     let final_w = buf.width;
     let final_h = buf.height;
 

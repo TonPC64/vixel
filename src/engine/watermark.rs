@@ -1,11 +1,20 @@
 use crate::engine::buffer::{ChannelLayout, PixelBuffer};
-use crate::engine::ops::Gravity;
+use crate::engine::decode::{decode_pixels, sniff_header};
+use crate::engine::filter::apply_exif_orientation;
+use crate::engine::ops::{FitMode, Gravity};
+use crate::engine::resize::{contain_dimensions, execute_resize};
+use crate::error::AppError;
 #[cfg(not(target_arch = "wasm32"))]
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
+use std::borrow::Cow;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
+
+/// Maximum inline `data:...;base64,...` watermark payload accepted (8 MiB).
+const MAX_DATA_URI_BYTES: usize = 8 * 1024 * 1024;
 
 #[cfg(not(target_arch = "wasm32"))]
 static SYSTEM_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
@@ -157,6 +166,211 @@ fn render_builtin_bitmap_watermark(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Decodes a watermark image asset and normalizes its EXIF orientation.
+pub fn decode_overlay_bytes(
+    bytes: &[u8],
+    max_dimension: u32,
+    max_pixels: u64,
+    max_alloc_bytes: u64,
+) -> Result<PixelBuffer, AppError> {
+    let meta = sniff_header(bytes, max_dimension, max_pixels)?;
+    let buf = decode_pixels(bytes, &meta, None, max_alloc_bytes)?;
+    Ok(apply_exif_orientation(buf, meta.orientation))
+}
+
+/// Decodes an inline `data:image/...;base64,...` watermark URI.
+pub fn decode_data_uri_overlay(
+    uri: &str,
+    max_dimension: u32,
+    max_pixels: u64,
+    max_alloc_bytes: u64,
+) -> Result<PixelBuffer, AppError> {
+    let rest = uri
+        .strip_prefix("data:")
+        .ok_or_else(|| AppError::BadRequest("expected data: URI for inline watermark".into()))?;
+    let (header, b64_payload) = rest
+        .split_once(',')
+        .ok_or_else(|| AppError::BadRequest("malformed data: watermark URI".into()))?;
+    if !header.to_ascii_lowercase().contains(";base64") {
+        return Err(AppError::BadRequest(
+            "data: watermark URI must be ;base64 encoded".into(),
+        ));
+    }
+    if b64_payload.len() > MAX_DATA_URI_BYTES * 4 / 3 + 16 {
+        return Err(AppError::BadRequest(
+            "inline watermark data URI exceeds 8 MiB limit".into(),
+        ));
+    }
+    let decoded = BASE64_STD
+        .decode(b64_payload.trim())
+        .map_err(|e| AppError::BadRequest(format!("invalid base64 watermark payload: {e}")))?;
+    if decoded.len() > MAX_DATA_URI_BYTES {
+        return Err(AppError::BadRequest(
+            "decoded inline watermark exceeds 8 MiB limit".into(),
+        ));
+    }
+    decode_overlay_bytes(&decoded, max_dimension, max_pixels, max_alloc_bytes)
+}
+
+/// Composites a decoded watermark overlay onto `L8`, `La8`, `Rgb8`, or `Rgba8` using Porter-Duff `over`
+/// alpha blending, proportional canvas scaling, `Gravity` anchoring, and pixel/percentage offsets.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_image_watermark(
+    buf: &mut PixelBuffer,
+    overlay: &PixelBuffer,
+    opacity: f32,
+    gravity: Gravity,
+    scale: f32,
+    x_offset: i32,
+    y_offset: i32,
+    x_offset_pct: f32,
+    y_offset_pct: f32,
+) -> Result<(), AppError> {
+    if buf.width < 4 || buf.height < 4 || overlay.width == 0 || overlay.height == 0 {
+        return Ok(());
+    }
+    let opacity = opacity.clamp(0.01, 1.0);
+    let scale_ratio = scale.clamp(0.01, 1.0);
+
+    let max_wm_w = ((buf.width as f32) * scale_ratio).round().max(1.0) as u32;
+    let max_wm_h = buf.height;
+    let (wm_w, wm_h) =
+        contain_dimensions(overlay.width, overlay.height, max_wm_w, max_wm_h, true);
+
+    let scaled: Cow<'_, PixelBuffer> = if wm_w == overlay.width && wm_h == overlay.height {
+        Cow::Borrowed(overlay)
+    } else {
+        Cow::Owned(execute_resize(
+            overlay.clone(),
+            Some(wm_w),
+            Some(wm_h),
+            None,
+            FitMode::Exact,
+            Gravity::Center,
+            true,
+        )?)
+    };
+
+    let (ax, ay) = gravity.align_offset(buf.width, buf.height, scaled.width, scaled.height);
+    let dx = x_offset
+        .saturating_add(((buf.width as f32) * x_offset_pct.clamp(-1.0, 1.0)).round() as i32);
+    let dy = y_offset
+        .saturating_add(((buf.height as f32) * y_offset_pct.clamp(-1.0, 1.0)).round() as i32);
+
+    // Positive offsets inset inward from East/South edges and move rightward/downward from West/North/Center
+    let base_x = match gravity {
+        Gravity::East | Gravity::NorthEast | Gravity::SouthEast => (ax as i32).saturating_sub(dx),
+        _ => (ax as i32).saturating_add(dx),
+    };
+    let base_y = match gravity {
+        Gravity::South | Gravity::SouthWest | Gravity::SouthEast => (ay as i32).saturating_sub(dy),
+        _ => (ay as i32).saturating_add(dy),
+    };
+
+    let ov_bpp = scaled.layout.bytes_per_pixel();
+    let ov_w = scaled.width as usize;
+
+    for oy in 0..scaled.height {
+        let py = base_y + oy as i32;
+        if py < 0 || (py as u32) >= buf.height {
+            continue;
+        }
+        let row_off = (oy as usize) * ov_w * ov_bpp;
+        for ox in 0..scaled.width {
+            let px = base_x + ox as i32;
+            if px < 0 || (px as u32) >= buf.width {
+                continue;
+            }
+            let s_idx = row_off + (ox as usize) * ov_bpp;
+            let (sr, sg, sb, sa) = match scaled.layout {
+                ChannelLayout::L8 => {
+                    let l = scaled.data[s_idx];
+                    (l, l, l, 255)
+                }
+                ChannelLayout::La8 => {
+                    let l = scaled.data[s_idx];
+                    (l, l, l, scaled.data[s_idx + 1])
+                }
+                ChannelLayout::Rgb8 => (
+                    scaled.data[s_idx],
+                    scaled.data[s_idx + 1],
+                    scaled.data[s_idx + 2],
+                    255,
+                ),
+                ChannelLayout::Rgba8 => (
+                    scaled.data[s_idx],
+                    scaled.data[s_idx + 1],
+                    scaled.data[s_idx + 2],
+                    scaled.data[s_idx + 3],
+                ),
+            };
+            if sa == 0 {
+                continue;
+            }
+            let src_a = (f32::from(sa) / 255.0) * opacity;
+            if src_a <= 1.0 / 512.0 {
+                continue;
+            }
+            composite_over_pixel(buf, px as u32, py as u32, [sr, sg, sb], src_a);
+        }
+    }
+
+    Ok(())
+}
+
+/// Straight-alpha Porter-Duff `source over destination` pixel blend across all 4 `ChannelLayout`s.
+#[inline]
+fn composite_over_pixel(buf: &mut PixelBuffer, x: u32, y: u32, src_rgb: [u8; 3], src_a: f32) {
+    let bpp = buf.layout.bytes_per_pixel();
+    let idx = ((y as usize) * (buf.width as usize) + (x as usize)) * bpp;
+    let inv = 1.0 - src_a;
+
+    match buf.layout {
+        ChannelLayout::L8 => {
+            let fg_l =
+                0.299 * src_rgb[0] as f32 + 0.587 * src_rgb[1] as f32 + 0.114 * src_rgb[2] as f32;
+            buf.data[idx] = (buf.data[idx] as f32 * inv + fg_l * src_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+        }
+        ChannelLayout::La8 => {
+            let fg_l =
+                0.299 * src_rgb[0] as f32 + 0.587 * src_rgb[1] as f32 + 0.114 * src_rgb[2] as f32;
+            let dst_a = f32::from(buf.data[idx + 1]) / 255.0;
+            let out_a = src_a + dst_a * inv;
+            if out_a > 1e-6 {
+                let out_l = (fg_l * src_a + f32::from(buf.data[idx]) * dst_a * inv) / out_a;
+                buf.data[idx] = out_l.round().clamp(0.0, 255.0) as u8;
+            }
+            buf.data[idx + 1] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+        ChannelLayout::Rgb8 => {
+            buf.data[idx] = (buf.data[idx] as f32 * inv + src_rgb[0] as f32 * src_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            buf.data[idx + 1] = (buf.data[idx + 1] as f32 * inv + src_rgb[1] as f32 * src_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            buf.data[idx + 2] = (buf.data[idx + 2] as f32 * inv + src_rgb[2] as f32 * src_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+        }
+        ChannelLayout::Rgba8 => {
+            let dst_a = f32::from(buf.data[idx + 3]) / 255.0;
+            let out_a = src_a + dst_a * inv;
+            if out_a > 1e-6 {
+                for c in 0..3 {
+                    let out_c = (f32::from(src_rgb[c]) * src_a
+                        + f32::from(buf.data[idx + c]) * dst_a * inv)
+                        / out_a;
+                    buf.data[idx + c] = out_c.round().clamp(0.0, 255.0) as u8;
+                }
+            }
+            buf.data[idx + 3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
@@ -355,6 +569,63 @@ mod tests {
         assert!(
             buf.data.iter().any(|&v| v > 20),
             "watermark should modify target pixels"
+        );
+    }
+
+    #[test]
+    fn test_image_watermark_alpha_blending_and_offsets_across_layouts() {
+        // 100x80 dark opaque RGB base + 20x20 half-transparent red RGBA logo
+        let mut base = PixelBuffer::new(100, 80, ChannelLayout::Rgb8, vec![20u8; 100 * 80 * 3]);
+        let mut logo_data = Vec::with_capacity(20 * 20 * 4);
+        for _ in 0..(20 * 20) {
+            logo_data.extend_from_slice(&[220, 40, 20, 128]);
+        }
+        let logo = PixelBuffer::new(20, 20, ChannelLayout::Rgba8, logo_data);
+
+        apply_image_watermark(
+            &mut base,
+            &logo,
+            1.0,
+            Gravity::SouthEast,
+            0.2, // 20% of 100px width -> 20x20
+            10,  // 10px inset from right -> x in 70..90
+            8,   // 8px inset from bottom -> y in 52..72
+            0.0,
+            0.0,
+        )
+        .unwrap();
+
+        assert_eq!(base.layout, ChannelLayout::Rgb8);
+        // Bottom-right corner (99, 79) should remain untouched (20, 20, 20) due to (10, 8) inset
+        let corner_idx = (79 * 100 + 99) * 3;
+        assert_eq!(&base.data[corner_idx..corner_idx + 3], &[20, 20, 20]);
+
+        // Inside inset logo region (80, 60): blended ~50% between 20 and 220 -> ~120
+        let hit_idx = (60 * 100 + 80) * 3;
+        assert!(
+            (115..=126).contains(&base.data[hit_idx]),
+            "expected ~120 red channel, got {}",
+            base.data[hit_idx]
+        );
+
+        // Porter-Duff over transparent RGBA canvas preserves straight-alpha color without dark halo
+        let mut trans_canvas = PixelBuffer::new(40, 40, ChannelLayout::Rgba8, vec![0u8; 40 * 40 * 4]);
+        apply_image_watermark(
+            &mut trans_canvas,
+            &logo,
+            1.0,
+            Gravity::Center,
+            0.5,
+            0,
+            0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        let center_idx = (20 * 40 + 20) * 4;
+        assert_eq!(
+            &trans_canvas.data[center_idx..center_idx + 4],
+            &[220, 40, 20, 128]
         );
     }
 }

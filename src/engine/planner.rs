@@ -80,8 +80,22 @@ pub fn build_plan(
     };
     let src_buf_bytes = decoded_pixels * decode_bpp;
     let dst_buf_bytes = post_first_op_pixels * resize_bpp;
-    // Floor at 512 KiB, sum of source + destination working buffers
-    let estimated_peak_bytes = (src_buf_bytes + dst_buf_bytes).max(512 * 1024);
+    let max_overlay_bytes = req
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            Operation::WatermarkImage { scale, .. } => {
+                let s = f64::from(scale.clamp(0.01, 1.0));
+                let overlay_px = ((post_first_op_pixels as f64) * s * s).ceil() as u64;
+                Some(overlay_px.saturating_mul(4))
+            }
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    // Floor at 512 KiB, sum of source + destination + temporary resized watermark buffers
+    let estimated_peak_bytes =
+        (src_buf_bytes + dst_buf_bytes + max_overlay_bytes).max(512 * 1024);
 
     let quality = req.quality.unwrap_or(default_quality).clamp(1, 100);
 

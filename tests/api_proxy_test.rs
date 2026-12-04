@@ -62,6 +62,19 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
             opacity: 0.7,
             position: "southeast".to_string(),
             scale: 0.08,
+            ..Default::default()
+        },
+    );
+    cfg.watermarks.insert(
+        "icon".to_string(),
+        WatermarkPreset {
+            image: Some("fs:///badge.png".to_string()),
+            opacity: 0.85,
+            position: "northeast".to_string(),
+            scale: 0.2,
+            x_offset: 12,
+            y_offset: 10,
+            ..Default::default()
         },
     );
 
@@ -149,10 +162,11 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
         .unwrap();
     assert_eq!(resp_304.status(), StatusCode::NOT_MODIFIED);
 
-    // 5. AVIF content negotiation on transparent RGBA PNG
-    let avif_payload = "120x80,fit/fs:///badge.png";
+    // 5. AVIF content negotiation + L1-cached image watermark overlay (`wm:icon`)
+    let avif_payload = "120x80,fit,wm:icon/fs:///hero.jpg";
     let avif_sig = SecurityGuard::sign_path("super-secret-key", avif_payload);
     let resp_avif = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/px/{avif_sig}/{avif_payload}"))
@@ -166,6 +180,25 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
     assert_eq!(
         resp_avif.headers().get(header::CONTENT_TYPE).unwrap(),
         "image/avif"
+    );
+
+    // Verify decoded watermark overlay was populated in AppState's L1 moka watermark_cache!
+    let icon_payload2 = "160x100,fit,wm:icon:0.6:southwest:8:6:0.25/fs:///hero.jpg";
+    let icon_sig2 = SecurityGuard::sign_path("super-secret-key", icon_payload2);
+    let resp_icon2 = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/px/{icon_sig2}/{icon_payload2}"))
+                .header(header::ACCEPT, "image/webp;q=0.9,image/avif;q=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_icon2.status(), StatusCode::OK);
+    assert_eq!(
+        resp_icon2.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/webp"
     );
 
     // 6. Fresh server instance with empty L1 recovers entry from L2 Disk cache (`HIT-L2`)

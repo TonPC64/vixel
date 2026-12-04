@@ -210,6 +210,20 @@ pub enum Operation {
         scale: f32,
         color: [u8; 3],
     },
+    WatermarkImage {
+        source: String,
+        opacity: f32,
+        gravity: Gravity,
+        scale: f32,
+        #[serde(default)]
+        x_offset: i32,
+        #[serde(default)]
+        y_offset: i32,
+        #[serde(default)]
+        x_offset_pct: f32,
+        #[serde(default)]
+        y_offset_pct: f32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

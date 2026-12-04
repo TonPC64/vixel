@@ -26,6 +26,7 @@ kamadak-exif = "0.5"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 webp-lossy = { version = "0.2", features = ["simd", "vp8l"] }
 moxcms = "0.7"
+base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -67,7 +68,6 @@ hmac = "0.12"
 sha2 = "0.10"
 blake3 = "1"
 subtle = "2"
-base64 = "0.22"
 hex = "0.4"
 
 # Config, Serialization & CLI
