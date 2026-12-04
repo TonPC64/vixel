@@ -176,10 +176,10 @@ Watermark text uses the built-in 5×7 bitmap font, with uppercase ASCII only. Th
 
 ## Publish the npm package
 
-For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.4.0`, run the following command.
+For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.5.0`, run the following command.
 
 ```sh
-npm publish ./target/tonpc64-vixel-wasm-0.4.0.tgz --access public
+npm publish ./target/tonpc64-vixel-wasm-0.5.0.tgz --access public
 ```
 
 In the npm package settings, add a GitHub Actions trusted publisher for owner `TonPC64`, repository `vixel`, and workflow `release.yml`. Allow `npm publish` and leave the environment field empty. Subsequent GitHub releases publish the matching version to npm. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
