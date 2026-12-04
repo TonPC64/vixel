@@ -18,7 +18,7 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 ## Usage guides
 
-Vixel 0.4.0 speeds up browser thumbnails with scaled JPEG decoding and adds an RGBA output for use with other encoders. The server, CLI, and browser accept HEIC and HEIF still photos, including photos from iPhones. You can inspect source dimensions and convert photos to formats such as JPEG or WebP.
+Vixel 0.5.0 adds pure-Rust lossy WebP encoding (`webp-lossy`), RFC 9110 `Accept` quality-factor (`q=`) negotiation, Display P3 / AdobeRGB to sRGB ICC color conversion (`moxcms`), and L1-cached image watermark overlays alongside scaled JPEG decoding and HEIC/HEIF still-photo support. You can inspect source dimensions and convert photos to JPEG, PNG, WebP, AVIF, GIF, or TIFF.
 
 The server and CLI report format, color space, channels, alpha, and orientation alongside dimensions. The server can chain HTTP transforms. The CLI applies its transform flags to local files in a fixed order. The WASM package exposes aspect-ratio-preserving resize, transform operations, header metadata, and pixel output for custom encoders.
 
@@ -88,7 +88,7 @@ Install the WASM package to resize and convert images in the browser. Call `imag
 npm install @tonpc64/vixel-wasm
 ```
 
-The live demo processes images locally. It previews photos on selection, shows the original dimensions and file size, and reports the dimensions and size of the downloadable output. It also offers lossy WebP through a separate encoder. [Live demo](https://tonpc64.github.io/vixel/) · [WASM installation and usage](https://tonpc64.github.io/vixel/docs/wasm.html) · [Example source](examples/wasm-web/)
+The live demo processes images locally. It previews photos on selection, shows the original dimensions and file size, and reports the dimensions and size of the downloadable output, encoding lossy and lossless WebP natively in pure Rust. [Live demo](https://tonpc64.github.io/vixel/) · [WASM installation and usage](https://tonpc64.github.io/vixel/docs/wasm.html) · [Example source](examples/wasm-web/)
 
 ---
 
