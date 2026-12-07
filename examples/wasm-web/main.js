@@ -39,6 +39,7 @@ const gravityControl = document.querySelector("#gravity-control");
 const focalControl = document.querySelector("#focal-control");
 const enlargeControl = document.querySelector("#enlarge-control");
 const qualityControl = document.querySelector("#quality-control");
+const formatNote = document.querySelector("#format-note");
 const qualityVal = document.querySelector("#quality-val");
 const blurVal = document.querySelector("#blur-val");
 const sharpenVal = document.querySelector("#sharpen-val");
@@ -195,6 +196,7 @@ function syncControlsUI() {
   const hasLossyQuality = format.value === "webp-lossy" || format.value === "jpeg";
   qualityControl.hidden = !hasLossyQuality;
   quality.disabled = !hasLossyQuality;
+  formatNote.hidden = format.value !== "webp" && format.value !== "png";
   qualityVal.textContent = String(quality.valueAsNumber || 80);
 
   const blurSigma = Number.parseFloat(blur.value) || 0;

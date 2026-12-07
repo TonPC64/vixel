@@ -297,6 +297,7 @@ legend { margin-bottom: 0.5rem; padding: 0; }
 }
 
 label { display: grid; gap: 0.3rem; font-size: 0.84rem; font-weight: 600; }
+.control-note { margin: 0; color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
 .range-control { gap: 0.45rem; }
 .range-control strong { color: var(--link); font-variant-numeric: tabular-nums; }
 
