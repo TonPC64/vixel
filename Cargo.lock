@@ -3927,6 +3927,7 @@ dependencies = [
  "moka",
  "moxcms",
  "opendal",
+ "png",
  "ravif",
  "reqwest",
  "resvg",

@@ -5,6 +5,7 @@ pub mod encode;
 pub mod filter;
 pub mod ops;
 pub mod planner;
+pub mod png_stream;
 pub mod resize;
 pub mod smartcrop;
 #[cfg(feature = "svg")]
@@ -340,18 +341,40 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
     overlays: &OverlayMap,
     svg_fonts: Option<&SvgFontDb>,
 ) -> Result<buffer::PixelBuffer, AppError> {
-    let decoded_bytes = if meta.format == InputFormat::Svg {
+    let mut stream_consumed_first_resize = false;
+    let mut buf = if meta.format == InputFormat::Svg {
         decode_svg_pixels(src_bytes, plan.svg_raster_size, max_alloc_bytes, svg_fonts)?
+    } else if let Some(stream_plan) = plan.png_stream_resize {
+        if let Some(resized) = png_stream::decode_and_resize_png_streaming(
+            src_bytes,
+            meta,
+            stream_plan,
+            max_alloc_bytes,
+        )? {
+            stream_consumed_first_resize = true;
+            resized
+        } else {
+            decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?
+        }
     } else {
         decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?
     };
-    let mut buf = decoded_bytes;
 
     if plan.apply_exif_before_ops {
         buf = filter::apply_exif_orientation(buf, meta.orientation);
     }
 
+    let mut pending_stream_resize = stream_consumed_first_resize;
     for op in &req.ops {
+        if pending_stream_resize {
+            if matches!(op, Operation::AutoRotate) && (req.auto_orient || meta.orientation <= 1) {
+                continue;
+            }
+            if matches!(op, Operation::Resize { .. }) {
+                pending_stream_resize = false;
+                continue;
+            }
+        }
         buf = match op {
             Operation::AutoRotate => {
                 // Already applied via plan.apply_exif_before_ops if auto_orient was true;

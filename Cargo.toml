@@ -21,6 +21,7 @@ svg = ["dep:resvg", "dep:tiny-skia", "dep:flate2"]
 # Pure-Rust Image Engine (SIMD + Shrink-on-Decode)
 bytes = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico"] }
+png = "0.18"
 heifer = { version = "0.10.2", default-features = false }
 libjpeg-turbo-rs = "0.10"
 zune-jpeg = "0.4"

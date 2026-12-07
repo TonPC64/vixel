@@ -55,6 +55,8 @@ pub struct ImageMetadata {
     pub has_alpha: bool,
     pub orientation: u8,
     pub space: &'static str,
+    #[serde(skip)]
+    pub png_interlaced: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -129,6 +131,7 @@ pub fn sniff_header(
             has_alpha: info.has_alpha,
             orientation: 1,
             space: heif_color.space,
+            png_interlaced: false,
         });
     }
 
@@ -144,6 +147,7 @@ pub fn sniff_header(
             has_alpha: true,
             orientation: 1,
             space: "srgb",
+            png_interlaced: false,
         });
     }
 
@@ -159,6 +163,15 @@ pub fn sniff_header(
         .map_err(|e| AppError::Processing(format!("failed to read image dimensions: {e}")))?;
     validate_dimensions(width, height, max_dimension, max_pixels)?;
     let (channels, has_alpha, space) = sniff_color_info(bytes, format);
+    let png_interlaced = if img_fmt == ImageFormat::Png
+        && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && bytes.len() >= 29
+        && &bytes[12..16] == b"IHDR"
+    {
+        bytes[28] != 0
+    } else {
+        true
+    };
 
     Ok(ImageMetadata {
         width,
@@ -168,6 +181,7 @@ pub fn sniff_header(
         has_alpha,
         orientation: read_exif_orientation(bytes).unwrap_or(1),
         space,
+        png_interlaced,
     })
 }
 
@@ -348,7 +362,7 @@ pub fn decode_pixels(
     Ok(buf)
 }
 
-fn apply_source_color_transform(
+pub(crate) fn apply_source_color_transform(
     buf: &mut PixelBuffer,
     bytes: &[u8],
     format: ResolvedFormat,
