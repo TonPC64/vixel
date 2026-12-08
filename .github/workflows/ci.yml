@@ -84,7 +84,7 @@ jobs:
         run: |
           echo "### Unit & Integration Test Coverage" >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
-          cargo llvm-cov --lib --test api_proxy_test --test api_rest_test --test security_ssrf_test --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
+          cargo llvm-cov --lib --test api_proxy_test --test api_rest_test --test security_ssrf_test --test cli_test --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
   security-audit:
