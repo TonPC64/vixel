@@ -638,3 +638,50 @@ fn parse_rgb_param(raw: Option<&str>) -> [u8; 3] {
         [255, 255, 255]
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rest_param_parsing_and_error_branches() {
+        let presets = HashMap::new();
+        assert_eq!(parse_rgb_param(Some("10, 20, 30")), [10, 20, 30]);
+        assert_eq!(parse_rgb_param(Some("bad")), [255, 255, 255]);
+        assert_eq!(parse_rgb_param(None), [255, 255, 255]);
+
+        assert!(parse_format_param(Some("unknown_fmt")).is_err());
+        assert_eq!(parse_format_param(Some("")).unwrap(), OutputFormat::Auto);
+
+        let p = RestParams {
+            width: Some(100),
+            height: Some(80),
+            fit: Some("pad".into()),
+            bg: Some("11223344".into()),
+            gravity: Some("fp:0.3:0.7".into()),
+            auto_quality: Some(0.9),
+            max_bytes: Some(5000),
+            ..Default::default()
+        };
+        let req = build_transform_from_action("resize", &p, &presets).unwrap();
+        assert_eq!(req.background, Some([0x11, 0x22, 0x33, 0x44]));
+        assert_eq!(req.max_bytes, Some(5000));
+
+        // Invalid pipeline & missing watermark errors
+        let bad_pipe = RestParams {
+            operations: Some("not-json".into()),
+            ..Default::default()
+        };
+        assert!(build_transform_from_action("pipeline", &bad_pipe, &presets).is_err());
+
+        let missing_wm = RestParams {
+            preset: Some("nope".into()),
+            ..Default::default()
+        };
+        assert!(build_transform_from_action("watermark", &missing_wm, &presets).is_err());
+        assert!(build_transform_from_action("watermarkimage", &missing_wm, &presets).is_err());
+
+        let bad_action = RestParams::default();
+        assert!(build_transform_from_action("unknown_action", &bad_action, &presets).is_err());
+    }
+}
