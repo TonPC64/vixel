@@ -281,3 +281,26 @@ async fn read_l2_entry(op: &Operator, prefix: &str, key: &str, etag: &str) -> Op
         etag: etag.to_string(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_l2_format_roundtrip_for_all_resolved_formats() {
+        for fmt in [
+            ResolvedFormat::Jpeg,
+            ResolvedFormat::Png,
+            ResolvedFormat::Webp,
+            ResolvedFormat::Avif,
+            ResolvedFormat::Gif,
+            ResolvedFormat::Tiff,
+            ResolvedFormat::Blurhash,
+            ResolvedFormat::Thumbhash,
+        ] {
+            let code = format_to_u8(fmt);
+            assert_eq!(u8_to_format(code), Some(fmt));
+        }
+        assert_eq!(u8_to_format(255), None);
+    }
+}

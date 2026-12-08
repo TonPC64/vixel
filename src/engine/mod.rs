@@ -848,5 +848,50 @@ mod tests {
         };
         let aq_out = engine.execute_sync(&png_bytes, &aq_req, None).unwrap();
         assert!(!aq_out.bytes.is_empty());
+
+        // Exercise WatermarkImage (data URI), Extend, and WebP max_bytes convergence
+        let mut badge_png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            8,
+            8,
+            image::Rgba([200, 100, 50, 200]),
+        ))
+        .write_to(
+            &mut std::io::Cursor::new(&mut badge_png),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+        use base64::Engine as _;
+        let badge_uri = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&badge_png)
+        );
+        let complex_req = TransformRequest {
+            ops: vec![
+                Operation::AutoRotate,
+                Operation::Extend {
+                    width: 140,
+                    height: 140,
+                    gravity: crate::engine::ops::Gravity::Center,
+                    background: [10, 20, 30, 255],
+                },
+                Operation::WatermarkImage {
+                    source: badge_uri,
+                    opacity: 0.7,
+                    gravity: crate::engine::ops::Gravity::SouthEast,
+                    scale: 0.2,
+                    x_offset: 4,
+                    y_offset: 4,
+                    x_offset_pct: 0.0,
+                    y_offset_pct: 0.0,
+                },
+            ],
+            output_format: OutputFormat::Webp,
+            max_bytes: Some(12000),
+            ..Default::default()
+        };
+        let complex_out = engine.execute_sync(&png_bytes, &complex_req, None).unwrap();
+        assert_eq!(complex_out.format, ResolvedFormat::Webp);
+        assert!(!complex_out.bytes.is_empty());
     }
 }

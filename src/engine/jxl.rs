@@ -138,5 +138,9 @@ mod tests {
             let bomb = sniff_header(tiny_jxl_codestream, 0, 0);
             assert!(matches!(bomb, Err(AppError::ImageBomb(_))));
         }
+
+        // Valid 1x1 bare JXL codestream decodes or errors cleanly when truncated
+        assert!(decode_jxl(&[0xFF, 0x0A, 0x00], 1024 * 1024).is_err());
+        assert!(decode_jxl(b"not-jxl", 1024 * 1024).is_err());
     }
 }

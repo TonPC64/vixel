@@ -316,4 +316,15 @@ mod tests {
         xml.push_str("</svg>");
         assert!(parse_svg_tree(xml.as_bytes(), None).is_err());
     }
+
+    #[test]
+    fn svg_rejects_invalid_gzip_non_svg_and_tight_pixel_budget() {
+        assert!(parse_svg_tree(&[0x1F, 0x8B, 0x08, 0x00, 0xFF], None).is_err());
+        assert!(parse_svg_tree(b"<html><body>not svg</body></html>", None).is_err());
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="red"/></svg>"#;
+        assert!(matches!(
+            rasterize_svg(svg, Some((100, 100)), 100, None),
+            Err(AppError::ImageBomb(_) | AppError::Overloaded(_))
+        ));
+    }
 }
