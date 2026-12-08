@@ -206,6 +206,7 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
     let bh_payload = "blurhash:4x3/fs:///hero.jpg";
     let bh_sig = SecurityGuard::sign_path("super-secret-key", bh_payload);
     let resp_bh = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/px/{bh_sig}/{bh_payload}"))
@@ -230,6 +231,47 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
     )
     .unwrap();
     assert!(bh_str.len() >= 20, "unexpected blurhash '{bh_str}'");
+
+    // 5c. Signed proxy ThumbHash and pad + max_bytes
+    let th_payload = "thumbhash/fs:///hero.jpg";
+    let th_sig = SecurityGuard::sign_path("super-secret-key", th_payload);
+    let resp_th = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/px/{th_sig}/{th_payload}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_th.status(), StatusCode::OK);
+    assert_eq!(
+        resp_th.headers().get(header::CONTENT_TYPE).unwrap(),
+        "text/plain; charset=utf-8"
+    );
+    let th_bytes = resp_th.into_body().collect().await.unwrap().to_bytes();
+    assert!(!th_bytes.is_empty());
+
+    let pad_mb_payload = "100x100,pad,bg:112233,mb:8000,jpeg/fs:///hero.jpg";
+    let pad_mb_sig = SecurityGuard::sign_path("super-secret-key", pad_mb_payload);
+    let resp_pad_mb = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/px/{pad_mb_sig}/{pad_mb_payload}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_pad_mb.status(), StatusCode::OK);
+    let pad_mb_bytes = resp_pad_mb.into_body().collect().await.unwrap().to_bytes();
+    assert!(
+        pad_mb_bytes.len() <= 8000,
+        "expected <= 8000 bytes, got {}",
+        pad_mb_bytes.len()
+    );
 
     // 6. Fresh server instance with empty L1 recovers entry from L2 Disk cache (`HIT-L2`)
     tokio::time::sleep(std::time::Duration::from_millis(80)).await;

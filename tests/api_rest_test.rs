@@ -398,3 +398,155 @@ async fn test_display_p3_icc_conversion_and_metadata_preservation() {
     .unwrap();
     assert_eq!((svg_img.width(), svg_img.height()), (256, 128));
 }
+
+#[tokio::test]
+async fn test_v080_thumbhash_trim_pad_palette_max_bytes_and_openapi() {
+    let sys = SystemResources::detect();
+    let mut cfg = AppConfig::auto_tuned(&sys);
+    cfg.auto_webp = false;
+    cfg.auto_avif = false;
+    let app = build_router(AppState::new(cfg, sys, None).unwrap());
+
+    // Build a 120x80 PNG with a 20px solid white border around a 80x40 blue center
+    let mut bordered_png = Vec::new();
+    let mut img = image::RgbaImage::from_pixel(120, 80, image::Rgba([255, 255, 255, 255]));
+    for y in 20..60 {
+        for x in 20..100 {
+            img.put_pixel(x, y, image::Rgba([20, 120, 220, 255]));
+        }
+    }
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bordered_png),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+    // 1. /info?thumbhash=true and POST /thumbhash
+    let info_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/info?thumbhash=true")
+                .body(Body::from(bordered_png.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(info_resp.status(), StatusCode::OK);
+    let info: serde_json::Value =
+        serde_json::from_slice(&info_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let th_info = info["thumbhash"].as_str().unwrap();
+    assert!(!th_info.is_empty());
+
+    let th_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/thumbhash")
+                .body(Body::from(bordered_png.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(th_resp.status(), StatusCode::OK);
+    assert_eq!(
+        th_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "text/plain; charset=utf-8"
+    );
+    let th_body = String::from_utf8(
+        th_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert_eq!(th_body, th_info);
+
+    // 2. fit=pad with bg=112233 produces 60x60 letterboxed PNG with #112233 border
+    let pad_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/resize?fit=pad&width=60&height=60&bg=112233&type=png")
+                .body(Body::from(bordered_png.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pad_resp.status(), StatusCode::OK);
+    let pad_bytes = pad_resp.into_body().collect().await.unwrap().to_bytes();
+    let pad_img = image::load_from_memory(&pad_bytes).unwrap().to_rgb8();
+    assert_eq!(pad_img.dimensions(), (60, 60));
+    assert_eq!(pad_img.get_pixel(0, 0).0, [0x11, 0x22, 0x33]);
+
+    // 3. /pipeline with trim strips the 20px white border (120x80 -> 80x40)
+    let ops = serde_json::json!([
+        {"operation": "trim", "params": {"trim": 10}},
+        {"operation": "convert", "params": {"type": "png"}}
+    ])
+    .to_string();
+    let trim_uri = format!(
+        "/pipeline?operations={}",
+        url::form_urlencoded::byte_serialize(ops.as_bytes()).collect::<String>()
+    );
+    let trim_resp = app
+        .clone()
+        .oneshot(
+            Request::post(&trim_uri)
+                .body(Body::from(bordered_png))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(trim_resp.status(), StatusCode::OK);
+    let trim_img =
+        image::load_from_memory(&trim_resp.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!((trim_img.width(), trim_img.height()), (80, 40));
+
+    // 4. png_quantize=true writes indexed PLTE PNG and max_bytes caps JPEG output size
+    let photo = make_jpeg(320, 240);
+    let quant_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/convert?type=png&png_quantize=true")
+                .body(Body::from(photo.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(quant_resp.status(), StatusCode::OK);
+    let quant_bytes = quant_resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(
+        quant_bytes.windows(4).any(|w| w == b"PLTE"),
+        "expected PLTE chunk in quantized PNG"
+    );
+
+    let mb_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/convert?type=jpeg&max_bytes=12000")
+                .body(Body::from(photo))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mb_resp.status(), StatusCode::OK);
+    let mb_bytes = mb_resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(
+        mb_bytes.len() <= 12000,
+        "expected JPEG <= 12000 bytes, got {}",
+        mb_bytes.len()
+    );
+
+    // 5. GET /openapi.json serves live OpenAPI 3.1 document including /thumbhash
+    let spec_resp = app
+        .oneshot(Request::get("/openapi.json").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(spec_resp.status(), StatusCode::OK);
+    let spec: serde_json::Value =
+        serde_json::from_slice(&spec_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert!(spec["paths"]["/thumbhash"].is_object());
+}

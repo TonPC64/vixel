@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import init, { blurhash, image_dimensions, image_info, resize, resize_rgba, transform, transform_rgba } from "../target/vixel-web/vixel.js";
+import init, { blurhash, image_dimensions, image_info, resize, resize_rgba, thumbhash, transform, transform_rgba } from "../target/vixel-web/vixel.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url));
 await init({ module_or_path: await read("../target/vixel-web/vixel_bg.wasm") });
@@ -182,3 +182,12 @@ assert.throws(() => transform(base, request([resizeOp("contain", { width: 9000 }
 assert.throws(() => transform(base, request([resizeOp("contain", { scale: 9 })])), /scale/);
 assert.throws(() => transform(base, request([{ op: "blur", sigma: 0 }])), /sigma/);
 assert.throws(() => transform(new Uint8Array(), request([])), /image header/);
+
+// v0.8.0: thumbhash, pad fit mode, png_quantize, and max_bytes.
+const th = thumbhash(base);
+assert.equal(typeof th, "string");
+assert.ok(th.length > 0);
+const padOut = transform(base, request([resizeOp("pad", { width: 100, height: 100 })], { output_format: "png", png_quantize: true }));
+assert.ok(Buffer.from(padOut).includes(Buffer.from("PLTE")));
+const maxBytesOut = transform(base, request([], { output_format: "jpeg", max_bytes: 8000 }));
+assert.ok(maxBytesOut.length <= 8000);
