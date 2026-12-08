@@ -124,5 +124,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@cargo-audit
       - name: Audit Cargo.lock against RustSec Advisory DB
-        # RUSTSEC-2023-0071 (rsa 0.9.10) is transitive via opendal/services-gcs -> reqsign -> jsonwebtoken (JWT signing only, not RSA decryption)
-        run: cargo audit --ignore RUSTSEC-2023-0071
+        # RUSTSEC-2023-0071 (rsa 0.9.10): transitive via opendal/services-gcs -> reqsign -> jsonwebtoken (JWT signing only)
+        # RUSTSEC-2026-0194 / RUSTSEC-2026-0195 (quick-xml): transitive via opendal S3/Azblob responses (untrusted SVGs use roxmltree)
+        run: cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0194 --ignore RUSTSEC-2026-0195
