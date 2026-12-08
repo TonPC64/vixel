@@ -19,7 +19,7 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 ## Usage guides
 
-Vixel 0.7.0 adds pure-Rust AVIF input decoding (`avif-parse` + `rav1d`), feature-gated JPEG XL (`.jxl`) input decoding (`jxl-oxide`), row-by-row streaming scanline decode + resize for large non-interlaced PNGs, and streaming O(single-frame) animated GIF & animated WebP resizing — building on SmartCrop v2 (`fp:x:y` + Shannon entropy), sandboxed `.svg`/`.svgz` rasterization (`resvg` + `tiny-skia`), sub-millisecond BlurHash placeholders, pure-Rust lossy WebP (`webp-lossy`), RFC 9110 `Accept` `q=` negotiation, Display P3 / AdobeRGB to sRGB ICC conversion (`moxcms`), L1-cached image watermarks, and HEIC/HEIF still-photo support. You can inspect source dimensions and convert assets to JPEG, PNG, WebP, AVIF, GIF, TIFF, or BlurHash.
+Vixel 0.7.0 adds pure-Rust AVIF input decoding (`avif-parse` + `rav1d`), feature-gated JPEG XL (`.jxl`) input decoding (`jxl-oxide`), row-by-row streaming scanline decode + resize for large non-interlaced PNGs, and streaming O(single-frame) animated GIF & animated WebP resizing — building on SmartCrop v2 (`fp:x:y` + Shannon entropy), sandboxed `.svg`/`.svgz` rasterization (`resvg` + `tiny-skia`), sub-millisecond BlurHash placeholders, pure-Rust lossy WebP (`webp-lossy`), RFC 9110 `Accept` `q=` negotiation, Display P3 / AdobeRGB to sRGB ICC conversion (`moxcms`), L1-cached image watermarks, and HEIC/HEIF still-photo support. You can inspect source dimensions and convert assets to JPEG, PNG, WebP, AVIF, GIF, TIFF, or BlurHash. [Release notes](https://tonpc64.github.io/vixel/docs/releases.html)
 
 The server and CLI report format, color space, channels, alpha, and orientation alongside dimensions. The server can chain HTTP transforms. The CLI applies its transform flags to local files in a fixed order. The WASM package exposes aspect-ratio-preserving resize, transform operations, header metadata, and pixel output for custom encoders.
 
@@ -95,15 +95,15 @@ The live demo processes images locally. It previews photos on selection, shows t
 
 ## Benchmark Overview
 
-The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.6.0` using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0` single-core `dhat` live-heap microbenchmarks:
+The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.7.0` using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0` single-core `dhat` live-heap microbenchmarks:
 
 ![Real-Photo Throughput Comparison](docs/assets/bench-performance.svg)
 
 ![Memory Footprint & Container Size](docs/assets/bench-memory.svg)
 
-- **Cold JPEG resize (`v0.6.0`).** Vixel led both tests at **37.6 req/s** for 12 MP (`273.9 MiB` peak, zero errors) and **150.2 req/s** for 1080p (vs `imgproxy` at `125.4 req/s`; on 12 MP `c=8`, all four peers hit the 512 MiB limit).
-- **Warm in-memory cache (`v0.6.0`).** Vixel served **57,047.1 req/s** at `2.26 ms` p99. `imageproxy` served `4,641.1 req/s` at `108.69 ms` p99.
-- **128 MiB burst (`v0.6.0`).** Vixel completed **132 requests with zero errors** (`19.5 req/s`) at concurrency 16. All four peers were OOM-killed before completing a request.
+- **Cold JPEG resize (`v0.7.0`).** Vixel led both tests at **35.9 req/s** for 12 MP (**292.6 MB** peak, zero errors) and **130.3 req/s** for 1080p (vs `imgproxy` at **32.6 req/s** / `509.6 MB` peak on 12 MP and **126.1 req/s** on 1080p).
+- **Warm in-memory cache (`v0.7.0`).** Vixel served **40,414.7 req/s** at `3.35 ms` p99. `imageproxy` served `4,050.6 req/s` at `101.85 ms` p99.
+- **128 MiB burst (`v0.7.0`).** Vixel completed **17.4 req/s with zero errors** (`127.8 MB` peak) at concurrency 16. All four peers were OOM-killed before completing a request.
 - **Streaming PNG & animation live heap (`v0.7.0`, `dhat`).** Resizing a `6000×4000` (24 MP) RGBA PNG → `400×300` JPEG peaks at **3.29 MiB** (`3,369 KiB`, vs ~91.6 MiB raw); resizing a 100-frame `256×256` GIF → `128×128` Animated WebP peaks at **1.44 MiB** (`1,477 KiB`, vs ~25 MiB if all frames buffered).
 
 See the measured image digest, methodology, and full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).

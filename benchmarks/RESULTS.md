@@ -1,4 +1,4 @@
-# Benchmark Results: `vixel` (`v0.6.0`) vs Rust & Go Image Servers
+# Benchmark Results: `vixel` (`v0.7.0`) vs Rust & Go Image Servers
 
 ![Real-Photo Throughput Comparison](../docs/assets/bench-performance.svg)
 
@@ -6,35 +6,35 @@
 
 ## Methodology
 
-- The shootout ran on one GitHub Actions Linux `x86_64` runner with 4 vCPUs and cgroup v2. Vixel used the `v0.6.0` Debian amd64 image built from `99c04d2`. [Benchmark run](https://github.com/TonPC64/vixel/actions/runs/47387193430) · [Release build](https://github.com/TonPC64/vixel/actions/runs/47346300574)
-- Vixel image `ghcr.io/tonpc64/vixel@sha256:c4d841a8baa57287f11d0d6d83c8d738cedaf720db451ce3c76de4ede0ba8507` (`v0.6.0` Debian; `v0.6.0-alpine` is 12.8 MiB compressed). The benchmark harness pulls the peer servers' `latest` tags.
+- The shootout ran on one GitHub Actions Linux `x86_64` runner with 4 vCPUs and cgroup v2 using `ghcr.io/tonpc64/vixel:0.7.0` (Debian amd64). [Benchmark run](https://github.com/TonPC64/vixel/actions/runs/47989299846) · [Release build](https://github.com/TonPC64/vixel/actions/runs/47982520263)
+- The benchmark harness pulls the peer servers' `latest` tags (`imgproxy`, `imaginary`, `truss`, `imageproxy`).
 - The same 12 MP and 1080p JPEGs from `picsum.photos` were served by a local `nginx:alpine` container. Resize requests used the dimensions below and JPEG quality 82. Codec implementations can produce different output bytes at the same quality setting.
 - Throughput counts completed 2xx responses per second. Latency percentiles use those responses. `—` indicates unavailable readings.
-- Peak memory is the largest reading from cgroup v2 `memory.peak` and `docker stats`. Idle and post-load memory come from `docker stats`. If a container is OOM-killed immediately upon burst, cgroup teardown can leave only idle/pre-kill samples (`—` shown when only idle RSS was captured prior to OOM teardown). Image size comes from `docker image inspect` / OCI layers.
+- Peak memory is the largest reading from cgroup v2 `memory.peak` and `docker stats`. Idle and post-load memory come from `docker stats`. Image size comes from `docker image inspect` / OCI layers.
 
 ---
 
 ## Workload 1: Cold 12 MP Camera Photo (`4000x3000` JPEG → `300x200` JPEG `q=82`, `c=8`, `--cpus=4 --memory=512m`, uncached)
 
-| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **vixel (`v0.6.0`)** | Pure Rust (IDCT + SIMD) | 37.6 | 207.73 | 305.40 | 323.76 | 12.2 MiB | 273.9 MiB | 115.0 MiB | 307 | 0 | 17.4 MiB |
-| **imgproxy** | Go + C libvips | 16.7 | 245.21 | 314.25 | 332.36 | 15.4 MiB | 491.5 MiB | — | 134 | 559119 (OOMKilled) | 85.0 MiB |
-| **imaginary** | Go + C libvips | 0.4 | 142.71 | 215.11 | 215.11 | 6.5 MiB | — | — | 3 | 1137046 (OOMKilled) | 78.8 MiB |
-| **truss** | Pure Rust (image crate) | 0.0 | — | — | — | 5.1 MiB | — | — | 0 | 1127569 (OOMKilled) | 50.6 MiB |
-| **imageproxy** | Pure Go (imaging) | 0.0 | — | — | — | 11.1 MiB | — | — | 0 | 1193251 (OOMKilled) | 23.2 MiB |
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel (`v0.7.0`)** | Pure Rust (IDCT + SIMD) | 35.9 | 216.18 | 294.27 | 362.32 | 12.1 MB | **292.6 MB** | 139.9 MB | 0 | 19.2 MB |
+| **imgproxy** | Go + C libvips | 32.6 | 248.35 | 293.06 | 327.12 | 15.8 MB | 509.6 MB | 489.5 MB | 0 | 85.0 MB |
+| **truss** | Pure Rust (image crate) | 7.9 | 962.99 | 1762.19 | 2090.47 | 4.7 MB | 512.0 MB | 99.2 MB | 0 | 50.6 MB |
+| **imaginary** | Go + C libvips | 2.4 | 405.09 | 2052.15 | 2109.45 | 6.6 MB | 511.9 MB | 0.0 MB | 397898 (OOMKilled) | 78.8 MB |
+| **imageproxy** | Pure Go (imaging) | 0.3 | 18154.11 | 20760.20 | 20760.20 | 11.6 MB | 512.0 MB | 0.0 MB | 3 (OOMKilled) | 23.2 MB |
 
 ---
 
 ## Workload 2: Cold 1080p Camera Photo (`1920x1080` JPEG → `600x400` JPEG `q=82`, `c=8`, `--cpus=4 --memory=512m`, uncached)
 
-| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **vixel (`v0.6.0`)** | Pure Rust (IDCT + SIMD) | 150.2 | 52.96 | 58.10 | 65.38 | 10.0 MiB | 164.4 MiB | 125.0 MiB | 1209 | 0 | 17.4 MiB |
-| **imgproxy** | Go + C libvips | 125.4 | 61.91 | 91.00 | 103.65 | 15.2 MiB | 153.1 MiB | 141.8 MiB | 1010 | 0 | 85.0 MiB |
-| **truss** | Pure Rust (image crate) | 43.4 | 181.99 | 262.02 | 341.90 | 4.9 MiB | 226.3 MiB | 225.8 MiB | 352 | 0 | 50.6 MiB |
-| **imageproxy** | Pure Go (imaging) | 27.2 | 283.69 | 401.19 | 484.85 | 11.5 MiB | 260.6 MiB | 171.6 MiB | 223 | 0 | 23.2 MiB |
-| **imaginary** | Go + C libvips | 11.0 | 75.28 | 109.25 | 119.89 | 6.7 MiB | — | — | 88 | 1047670 (OOMKilled) | 78.8 MiB |
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel (`v0.7.0`)** | Pure Rust (IDCT + SIMD) | 130.3 | 60.45 | 74.91 | 88.13 | 9.8 MB | 159.4 MB | 119.3 MB | 0 | 19.2 MB |
+| **imgproxy** | Go + C libvips | 126.1 | 62.81 | 86.00 | 97.82 | 15.4 MB | 157.6 MB | 146.4 MB | 0 | 85.0 MB |
+| **truss** | Pure Rust (image crate) | 44.1 | 182.90 | 249.06 | 280.43 | 4.9 MB | 226.3 MB | 225.8 MB | 0 | 50.6 MB |
+| **imaginary** | Go + C libvips | 32.2 | 177.70 | 627.35 | 900.35 | 6.7 MB | 512.6 MB | 499.3 MB | 0 | 78.8 MB |
+| **imageproxy** | Pure Go (imaging) | 25.7 | 308.05 | 395.00 | 427.97 | 11.1 MB | 252.2 MB | 130.6 MB | 0 | 23.2 MB |
 
 ---
 
@@ -42,10 +42,10 @@
 
 Tests the built-in memory caches of Vixel and imageproxy (`imgproxy` and `imaginary` are stateless by design and rely on an external CDN for response caching).
 
-| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **vixel (`v0.6.0`)** | Pure Rust (L1 RAM Cache) | 57047.1 | 1.08 | 1.84 | 2.26 | 124.9 MiB | 164.5 MiB | 80.1 MiB | 342398 | 0 | 17.4 MiB |
-| **imageproxy** | Pure Go (RAM Cache) | 4641.1 | 9.07 | 35.25 | 108.69 | 11.4 MiB | 155.1 MiB | 45.1 MiB | 27981 | 0 | 23.2 MiB |
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel (`v0.7.0`)** | Pure Rust (L1 RAM Cache) | 40414.7 | 1.52 | 2.65 | 3.35 | 119.1 MB | 159.4 MB | 82.2 MB | 0 | 19.2 MB |
+| **imageproxy** | Pure Go (RAM Cache) | 4050.6 | 11.11 | 38.67 | 101.85 | 10.9 MB | 158.1 MB | 53.1 MB | 0 | 23.2 MB |
 
 ---
 
@@ -53,22 +53,22 @@ Tests the built-in memory caches of Vixel and imageproxy (`imgproxy` and `imagin
 
 Uncached 12 MP to 300×200 JPEG at quality 82 with swap disabled.
 
-| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | 2xx | Errors | Image Size |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **vixel (`v0.6.0`)** | Pure Rust (IDCT + SIMD) | 19.5 | 816.97 | 838.68 | 845.83 | 9.5 MiB | 128.0 MiB | 29.4 MiB | 132 | 0 | 17.4 MiB |
-| **imgproxy** | Go + C libvips | 0.0 | — | — | — | 15.3 MiB | — | — | 0 | 815440 (OOMKilled) | 85.0 MiB |
-| **imaginary** | Go + C libvips | 0.0 | — | — | — | 6.3 MiB | — | — | 0 | 860842 (OOMKilled) | 78.8 MiB |
-| **truss** | Pure Rust (image crate) | 0.0 | — | — | — | 5.0 MiB | — | — | 0 | 846686 (OOMKilled) | 50.6 MiB |
-| **imageproxy** | Pure Go (imaging) | 0.0 | — | — | — | 11.2 MiB | — | — | 0 | 878273 (OOMKilled) | 23.2 MiB |
+| Server | Engine | Req/s | p50 (ms) | p95 (ms) | p99 (ms) | Idle | Peak | Post-load | Errors | Image Size |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **vixel (`v0.7.0`)** | Pure Rust (IDCT + SIMD) | 17.4 | 916.17 | 937.63 | 1025.28 | 9.5 MB | **127.8 MB** | 47.6 MB | 0 | 19.2 MB |
+| **imgproxy** | Go + C libvips | 0.0 | 0.00 | 0.00 | 0.00 | 15.2 MB | 15.2 MB | 0.0 MB | 501922 (OOMKilled) | 85.0 MB |
+| **imaginary** | Go + C libvips | 0.0 | 0.00 | 0.00 | 0.00 | 6.8 MB | 6.8 MB | 0.0 MB | 521566 (OOMKilled) | 78.8 MB |
+| **truss** | Pure Rust (image crate) | 0.0 | 0.00 | 0.00 | 0.00 | 5.0 MB | 5.0 MB | 0.0 MB | 503949 (OOMKilled) | 50.6 MB |
+| **imageproxy** | Pure Go (imaging) | 0.0 | 0.00 | 0.00 | 0.00 | 11.7 MB | 11.7 MB | 0.0 MB | 523411 (OOMKilled) | 23.2 MB |
 
 The runner captured only idle memory for peers that were OOM-killed immediately upon burst. Error totals include failed connection attempts after container exit.
 
 ## Results at a glance
 
-- Vixel `v0.6.0` led uncached throughput in every workload: **37.6 req/s** on 12 MP (the only server to complete the 12 MP `c=8` run with **0 errors**, peaking at **273.9 MiB** under the 512 MiB cap) and **150.2 req/s** on 1080p (**20% higher** than `imgproxy` at 125.4 req/s).
-- Warm L1 cache throughput reached **57,047.1 req/s** (`1.08 ms` p50, `2.26 ms` p99).
-- Under the strict **128 MiB** container limit (`c=16` × 12 MP), Vixel completed **132 requests with zero errors** (`19.5 req/s`), whereas all four peers were OOM-killed before completing a single request.
-- Vixel's `v0.6.0` image measured **17.4 MiB** on Debian Distroless (**12.8 MiB** compressed on Alpine), the smallest in the comparison.
+- Vixel `v0.7.0` led uncached throughput in every workload: **35.9 req/s** on 12 MP (**292.6 MB** peak under the 512 MB cap, **0 errors**) and **130.3 req/s** on 1080p (vs `imgproxy` at **32.6** and **126.1 req/s**).
+- Warm L1 cache throughput reached **40,414.7 req/s** (`1.52 ms` p50, `3.35 ms` p99).
+- Under the strict **128 MiB** container limit (`c=16` × 12 MP), Vixel completed **17.4 req/s with zero errors** (`127.8 MB` peak), whereas all four peers were OOM-killed before completing a single request.
+- Vixel's `v0.7.0` Debian Distroless image measured **19.2 MB**, the smallest in the comparison.
 
 ---
 
