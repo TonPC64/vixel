@@ -47,10 +47,73 @@ for (const [mode, label] of Object.entries(guides)) {
     <title>Vixel HTTP API Reference</title>
     <link rel="stylesheet" href="../style.css">
     <style>
-      .scalar-wrap { min-height: calc(100vh - 64px); }
+      body.api-page { overflow-x: clip; }
+      .api-shell {
+        margin: 18px auto 40px;
+        border: 1px solid var(--glass-edge);
+        border-radius: var(--radius-lg);
+        background: rgba(255, 255, 255, 0.88);
+        box-shadow: var(--specular), var(--shadow);
+        overflow: clip;
+      }
+      .api-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.85rem 1.35rem;
+        border-bottom: 1px solid var(--rule);
+        background: rgba(255, 255, 255, 0.72);
+      }
+      .api-toolbar h1 {
+        font-size: 1.05rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .api-toolbar-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .api-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.32rem 0.75rem;
+        border: 1px solid rgba(47, 75, 255, 0.2);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.9);
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .api-chip:hover {
+        background: #fff;
+        border-color: var(--blue);
+      }
+      #scalar-root {
+        min-height: 75vh;
+        --scalar-header-height: 88px;
+        --scalar-color-accent: #2f4bff;
+        --scalar-background-1: transparent;
+        --scalar-background-2: rgba(247, 249, 255, 0.75);
+        --scalar-border-color: rgba(47, 75, 255, 0.14);
+        --scalar-font: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      #scalar-root .sidebar {
+        background: rgba(247, 249, 255, 0.65);
+      }
+      @media (max-width: 720px) {
+        .api-shell {
+          width: calc(100% - 20px);
+          border-radius: var(--radius-md);
+          margin-top: 12px;
+        }
+      }
     </style>
   </head>
-  <body>
+  <body class="api-page">
     <header class="site-header">
       <div class="container header-content">
         <a class="brand" href="../">vixel</a>
@@ -60,10 +123,29 @@ for (const [mode, label] of Object.entries(guides)) {
         </nav>
       </div>
     </header>
-    <div class="scalar-wrap">
-      <script id="api-reference" data-url="../openapi.json"></script>
-      <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
-    </div>
+    <main class="container api-shell">
+      <div class="api-toolbar">
+        <h1>Vixel HTTP API Reference</h1>
+        <div class="api-toolbar-links">
+          <a class="api-chip" href="server.html">Server Guide</a>
+          <a class="api-chip" href="../openapi.json" target="_blank" rel="noopener">OpenAPI 3.1 JSON ↗</a>
+        </div>
+      </div>
+      <div id="scalar-root"></div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+    <script>
+      Scalar.createApiReference("#scalar-root", {
+        url: "../openapi.json",
+        layout: "modern",
+        theme: "default",
+        darkMode: false,
+        forceDarkModeState: "light",
+        defaultOpenAllTags: false,
+        showSidebar: true,
+        withDefaultFonts: false
+      });
+    </script>
   </body>
 </html>
 `);
