@@ -53,7 +53,12 @@ pub async fn handle_proxy(
         .verify_proxy_signature(&sig, &signed_payload)?;
 
     let source_ref = state.sources.parse_proxy_target(&full_target)?;
-    let req = parse_proxy_options(&options, &state.config.watermarks)?;
+    let req = parse_proxy_options_with_presets(
+        &options,
+        &state.config.presets,
+        state.config.presets_only,
+        &state.config.watermarks,
+    )?;
 
     let vary_accept = req.output_format == OutputFormat::Auto
         && (state.config.auto_avif || state.config.auto_webp);
@@ -82,25 +87,84 @@ pub async fn handle_proxy(
     }
 
     let state_clone = state.clone();
-    let (cached, tier) = state
+    let req_clone = req.clone();
+    match state
         .cache
         .get_or_compute(cache_key, bypass, move || async move {
             let _slot = state_clone.engine.acquire_pipeline_slot().await?;
-            let overlays = state_clone.resolve_watermark_overlays(&req).await?;
+            let overlays = state_clone.resolve_watermark_overlays(&req_clone).await?;
             let src_bytes = state_clone.sources.fetch(&source_ref).await?;
             state_clone
                 .engine
-                .execute_with_overlays(src_bytes, req, preferred_auto, overlays)
+                .execute_with_overlays(src_bytes, req_clone, preferred_auto, overlays)
                 .await
         })
-        .await?;
+        .await
+    {
+        Ok((cached, tier)) => Ok(build_image_response(
+            cached,
+            tier,
+            &state.config.cache_control,
+            vary_accept,
+        )),
+        Err(fetch_err) => {
+            if matches!(fetch_err, AppError::NotFound(_) | AppError::Upstream(_))
+                && let Some(fb_bytes) = state.fetch_fallback_bytes().await
+            {
+                let _slot = state.engine.acquire_pipeline_slot().await?;
+                let overlays = state.resolve_watermark_overlays(&req).await?;
+                let out = state
+                    .engine
+                    .execute_with_overlays(fb_bytes, req, preferred_auto, overlays)
+                    .await?;
+                let fb_cached = crate::cache::CachedImage {
+                    bytes: out.bytes,
+                    format: out.format,
+                    width: out.width,
+                    height: out.height,
+                    etag: format!("\"fb-{}\"", etag.trim_matches('"')),
+                };
+                let fb_cc = format!("public, max-age={}", state.config.fallback_cache_ttl_secs);
+                let mut resp = build_image_response(
+                    fb_cached,
+                    crate::cache::CacheHitTier::Miss,
+                    &fb_cc,
+                    vary_accept,
+                );
+                resp.headers_mut().insert(
+                    "x-vixel-fallback",
+                    axum::http::HeaderValue::from_static("1"),
+                );
+                return Ok(resp);
+            }
+            Err(fetch_err)
+        }
+    }
+}
 
-    Ok(build_image_response(
-        cached,
-        tier,
-        &state.config.cache_control,
-        vary_accept,
-    ))
+/// Parses proxy options with optional named `[presets]` and `presets_only` enforcement.
+pub fn parse_proxy_options_with_presets(
+    raw_opts: &str,
+    presets: &HashMap<String, String>,
+    presets_only: bool,
+    watermarks: &HashMap<String, WatermarkPreset>,
+) -> Result<TransformRequest, AppError> {
+    let trimmed = raw_opts.trim();
+    if let Some(preset_name) = trimmed.strip_prefix("preset:") {
+        let spec = presets.get(preset_name).ok_or_else(|| {
+            AppError::BadRequest(format!("unknown transform preset '{preset_name}'"))
+        })?;
+        return parse_proxy_options(spec, watermarks);
+    }
+    if presets_only {
+        if let Some(spec) = presets.get(trimmed) {
+            return parse_proxy_options(spec, watermarks);
+        }
+        return Err(AppError::Forbidden(
+            "ad-hoc proxy transform options are disabled in presets_only mode".into(),
+        ));
+    }
+    parse_proxy_options(raw_opts, watermarks)
 }
 
 /// Parses comma-separated proxy option tokens into a `TransformRequest`.

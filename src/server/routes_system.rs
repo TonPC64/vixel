@@ -108,6 +108,35 @@ pub async fn handle_health(State(state): State<Arc<AppState>>) -> Json<HealthRes
     })
 }
 
+/// Kubernetes liveness probe (`/healthz`)
+pub async fn handle_healthz() -> (StatusCode, Json<serde_json::Value>) {
+    (StatusCode::OK, Json(serde_json::json!({ "status": "ok" })))
+}
+
+/// Kubernetes readiness probe (`/readyz`) checking worker capacity and optional `fs_root`
+pub async fn handle_readyz(
+    State(state): State<Arc<AppState>>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    if state.engine.available_workers() == 0 {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "status": "overloaded" })),
+        );
+    }
+    if let Some(ref root) = state.config.fs_root
+        && !root.is_dir()
+    {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "status": "fs_root_unavailable" })),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "status": "ready" })),
+    )
+}
+
 /// Prometheus text metrics exposition endpoint
 #[utoipa::path(
     get,

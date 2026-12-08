@@ -44,9 +44,19 @@ pub struct AppConfig {
     /// Optional directory of `.ttf` / `.otf` / `.ttc` fonts for SVG `<text>` rendering (opt-in to keep container ~15 MB).
     pub svg_fonts_dir: Option<PathBuf>,
     pub s3: Option<S3Config>,
+    pub gcs: Option<GcsConfig>,
+    pub azblob: Option<AzblobConfig>,
 
     // L2 Cache
     pub l2_cache: L2CacheConfig,
+
+    // Fallback image on upstream fetch failure (local path or source URI)
+    pub fallback_image: Option<String>,
+    pub fallback_cache_ttl_secs: u64,
+
+    // Named transform presets & presets-only mode
+    pub presets: HashMap<String, String>,
+    pub presets_only: bool,
 
     // Named Watermark Presets (for safe /px/... usage)
     pub watermarks: HashMap<String, WatermarkPreset>,
@@ -66,6 +76,24 @@ pub struct S3Config {
     pub endpoint: Option<String>,
     pub access_key_id: Option<String>,
     pub secret_access_key: Option<String>,
+    pub root: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GcsConfig {
+    pub bucket: String,
+    pub endpoint: Option<String>,
+    pub credential_path: Option<String>,
+    pub root: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AzblobConfig {
+    pub container: String,
+    pub endpoint: Option<String>,
+    pub account_name: Option<String>,
+    pub account_key: Option<String>,
+    pub sas_token: Option<String>,
     pub root: Option<String>,
 }
 
@@ -195,7 +223,13 @@ impl AppConfig {
             fs_root: None,
             svg_fonts_dir: None,
             s3: None,
+            gcs: None,
+            azblob: None,
             l2_cache: L2CacheConfig::default(),
+            fallback_image: None,
+            fallback_cache_ttl_secs: 60,
+            presets: HashMap::new(),
+            presets_only: false,
             watermarks: HashMap::new(),
         }
     }
@@ -325,6 +359,67 @@ impl AppConfig {
                 root: std::env::var("VIXEL_S3_ROOT").ok(),
             });
         }
+        if let Ok(v) = std::env::var("VIXEL_FALLBACK_IMAGE")
+            && !v.trim().is_empty()
+        {
+            self.fallback_image = Some(v);
+        }
+        if let Ok(v) = std::env::var("VIXEL_PRESETS_ONLY") {
+            self.presets_only = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(bucket) = std::env::var("VIXEL_GCS_BUCKET")
+            && !bucket.is_empty()
+        {
+            self.gcs = Some(GcsConfig {
+                bucket,
+                endpoint: std::env::var("VIXEL_GCS_ENDPOINT").ok(),
+                credential_path: std::env::var("VIXEL_GCS_CREDENTIAL_PATH").ok(),
+                root: std::env::var("VIXEL_GCS_ROOT").ok(),
+            });
+        }
+        if let Ok(container) = std::env::var("VIXEL_AZBLOB_CONTAINER")
+            && !container.is_empty()
+        {
+            self.azblob = Some(AzblobConfig {
+                container,
+                endpoint: std::env::var("VIXEL_AZBLOB_ENDPOINT").ok(),
+                account_name: std::env::var("VIXEL_AZBLOB_ACCOUNT_NAME").ok(),
+                account_key: std::env::var("VIXEL_AZBLOB_ACCOUNT_KEY").ok(),
+                sas_token: std::env::var("VIXEL_AZBLOB_SAS_TOKEN").ok(),
+                root: std::env::var("VIXEL_AZBLOB_ROOT").ok(),
+            });
+        }
+    }
+
+    /// Validates configuration invariants for `vixel-server config validate` and startup checks.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        if self.workers == 0 {
+            anyhow::bail!("workers must be >= 1");
+        }
+        if !(1..=100).contains(&self.default_quality) {
+            anyhow::bail!(
+                "default_quality {} must be between 1 and 100",
+                self.default_quality
+            );
+        }
+        if !self.allow_unsigned && self.hmac_keys.is_empty() {
+            anyhow::bail!("allow_unsigned = false requires at least one hmac_keys entry");
+        }
+        if self.l2_cache.backend == L2Backend::S3 && self.s3.is_none() {
+            anyhow::bail!("l2_cache.backend = 's3' requires [s3] configuration");
+        }
+        if self.l2_cache.backend == L2Backend::Redis && self.l2_cache.redis_url.is_none() {
+            anyhow::bail!("l2_cache.backend = 'redis' requires l2_cache.redis_url");
+        }
+        if self.presets_only && self.presets.is_empty() {
+            anyhow::bail!("presets_only = true requires at least one [presets] entry");
+        }
+        for (name, spec) in &self.presets {
+            if name.trim().is_empty() || spec.trim().is_empty() {
+                anyhow::bail!("preset '{name}' must have a non-empty name and option string");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -432,6 +527,24 @@ hmac_keys = ["h1"]
         assert!(env_cfg.auto_avif);
         assert_eq!(env_cfg.l2_cache.backend, L2Backend::Disk);
         assert!(env_cfg.s3.is_some());
+        assert!(env_cfg.validate().is_ok());
+
+        let mut bad_cfg = env_cfg.clone();
+        bad_cfg.workers = 0;
+        assert!(bad_cfg.validate().is_err());
+        bad_cfg.workers = 2;
+        bad_cfg.default_quality = 0;
+        assert!(bad_cfg.validate().is_err());
+        bad_cfg.default_quality = 80;
+        bad_cfg.presets_only = true;
+        assert!(bad_cfg.validate().is_err());
+        bad_cfg
+            .presets
+            .insert("avatar".into(), "256x256,webp".into());
+        assert!(bad_cfg.validate().is_ok());
+        bad_cfg.allow_unsigned = false;
+        bad_cfg.hmac_keys.clear();
+        assert!(bad_cfg.validate().is_err());
         assert!(AppConfig::load(Some(&dir.path().join("missing.toml")), &sys).is_err());
         let bad_toml = dir.path().join("bad.toml");
         std::fs::write(&bad_toml, "not = [valid").unwrap();

@@ -43,6 +43,11 @@ enum Commands {
     },
     /// Inspect detected CPU SIMD instructions, cgroup v2 limits, and auto-tuned memory budgets
     Doctor,
+    /// Configuration utilities
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommands,
+    },
     /// Built-in async HTTP load & latency benchmark runner
     Bench {
         /// Target HTTP URL (supports `{seq}` placeholder for cold-cache testing)
@@ -57,6 +62,12 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand, Debug)]
+enum ConfigCommands {
+    /// Validate configuration file and environment overrides
+    Validate,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -118,6 +129,13 @@ fn main() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(())
         }
+        Commands::Config { command } => match command {
+            ConfigCommands::Validate => {
+                cfg.validate()?;
+                println!("config ok");
+                Ok(())
+            }
+        },
         Commands::Bench {
             url,
             concurrency,
