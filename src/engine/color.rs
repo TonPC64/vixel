@@ -848,6 +848,10 @@ mod tests {
         lut256[128] = 14027;
         assert!(trc_is_srgb_like(Some(&ToneReprCurve::Lut(lut256))));
         assert!(!trc_is_srgb_like(None));
+
+        let heif_bytes = include_bytes!("../../tests/fixtures/rotated-grid.heic");
+        let heif_info = inspect_heif_color_and_metadata(heif_bytes, true);
+        assert!(!heif_info.space.is_empty());
     }
 
     fn crc32_chunk(tag: &[u8; 4], data: &[u8]) -> u32 {

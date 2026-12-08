@@ -1053,5 +1053,18 @@ mod tests {
                 .len()
                 <= 4096
         );
+
+        let avif_mb = TransformRequest {
+            output_format: OutputFormat::Avif,
+            max_bytes: Some(8192),
+            ..Default::default()
+        };
+        assert!(
+            !engine
+                .execute_sync(&raw_png, &avif_mb, None)
+                .unwrap()
+                .bytes
+                .is_empty()
+        );
     }
 }
