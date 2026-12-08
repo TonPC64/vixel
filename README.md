@@ -6,8 +6,8 @@
 
 <p align="center">
   <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/clippy-strict%20(-D%20warnings)-blue.svg" alt="Clippy"></a>
-  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-71.9%25-yellowgreen.svg" alt="Coverage"></a>
+  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/clippy-strict%20(--D%20warnings)-blue.svg" alt="Clippy"></a>
+  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-75.7%25-yellowgreen.svg" alt="Coverage"></a>
   <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/audit-RustSec-brightgreen.svg" alt="RustSec Audit"></a>
   <br>
   <a href="https://github.com/TonPC64/vixel/releases"><img src="https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg" alt="Release"></a>
