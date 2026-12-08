@@ -3,6 +3,7 @@ import init, {
   image_dimensions,
   image_info,
   resize,
+  thumbhash,
   transform,
 } from "../../target/vixel-web/vixel.js";
 import wasmUrl from "../../target/vixel-web/vixel_bg.wasm?url";
@@ -94,6 +95,12 @@ self.addEventListener("message", async ({ data }) => {
     } catch {
       hash = undefined;
     }
+    let thash;
+    try {
+      thash = thumbhash(encodedBytes);
+    } catch {
+      thash = undefined;
+    }
 
     // Most browsers other than Safari cannot render image/tiff inside <img>; supply a lossless PNG preview blob.
     if (codec === "tiff") {
@@ -114,6 +121,7 @@ self.addEventListener("message", async ({ data }) => {
       codec,
       outputDimensions: [outWidth, outHeight],
       blurhash: hash,
+      thumbhash: thash,
       info,
     });
   } catch (error) {

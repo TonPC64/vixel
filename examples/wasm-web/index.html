@@ -60,6 +60,7 @@
               <label for="resize-mode">Fit mode</label>
               <select id="resize-mode" name="resizeMode">
                 <option value="contain" selected>Contain (fit inside box)</option>
+                <option value="pad">Pad (letterbox + background)</option>
                 <option value="smart">Smart crop (Sobel edge + entropy)</option>
                 <option value="cover">Cover (fill &amp; gravity crop)</option>
                 <option value="exact">Exact (stretch to box)</option>
@@ -266,6 +267,7 @@
             <div><dt>Output dimensions</dt><dd id="output-dims"></dd></div>
             <div><dt>Size change</dt><dd id="size-change"></dd></div>
             <div><dt>BlurHash</dt><dd id="output-blurhash"></dd></div>
+            <div><dt>ThumbHash</dt><dd id="output-thumbhash"></dd></div>
             <div><dt>Pipeline ops</dt><dd id="ops-summary"></dd></div>
             <div><dt>Worker time</dt><dd id="elapsed"></dd></div>
           </dl>
