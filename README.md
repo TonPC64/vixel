@@ -95,15 +95,15 @@ The live demo processes images locally. It previews photos on selection, shows t
 
 ## Benchmark Overview
 
-The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.7.0` using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0` single-core `dhat` live-heap microbenchmarks:
+The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.8.0` using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0+` single-core `dhat` live-heap microbenchmarks:
 
 ![Real-Photo Throughput Comparison](docs/assets/bench-performance.svg)
 
 ![Memory Footprint & Container Size](docs/assets/bench-memory.svg)
 
-- **Cold JPEG resize (`v0.7.0`).** Vixel led both tests at **35.9 req/s** for 12 MP (**292.6 MB** peak, zero errors) and **130.3 req/s** for 1080p (vs `imgproxy` at **32.6 req/s** / `509.6 MB` peak on 12 MP and **126.1 req/s** on 1080p).
-- **Warm in-memory cache (`v0.7.0`).** Vixel served **40,414.7 req/s** at `3.35 ms` p99. `imageproxy` served `4,050.6 req/s` at `101.85 ms` p99.
-- **128 MiB burst (`v0.7.0`).** Vixel completed **17.4 req/s with zero errors** (`127.8 MB` peak) at concurrency 16. All four peers were OOM-killed before completing a request.
+- **Cold JPEG resize (`v0.8.0`).** Vixel led both tests at **31.4 req/s** for 12 MP (**282.1 MB** peak, zero errors) and **109.9 req/s** for 1080p (vs `imgproxy` at **23.0 req/s** / `506.5 MB` peak on 12 MP and **99.8 req/s** on 1080p).
+- **Warm in-memory cache (`v0.8.0`).** Vixel served **24,075.7 req/s** at `5.76 ms` p99. `imageproxy` served `3,349.5 req/s` at `63.13 ms` p99.
+- **128 MiB burst (`v0.8.0`).** Vixel completed **14.5 req/s with zero errors** (`127.5 MB` peak) at concurrency 16. All four peers were OOM-killed before completing a request.
 - **Streaming PNG & animation live heap (`v0.7.0`, `dhat`).** Resizing a `6000×4000` (24 MP) RGBA PNG → `400×300` JPEG peaks at **3.29 MiB** (`3,369 KiB`, vs ~91.6 MiB raw); resizing a 100-frame `256×256` GIF → `128×128` Animated WebP peaks at **1.44 MiB** (`1,477 KiB`, vs ~25 MiB if all frames buffered).
 
 See the measured image digest, methodology, and full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
