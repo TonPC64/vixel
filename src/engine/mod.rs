@@ -1,10 +1,17 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub mod animation;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod avif;
 pub mod buffer;
 pub mod color;
 pub mod decode;
 pub mod encode;
 pub mod filter;
+#[cfg(feature = "jxl")]
+pub mod jxl;
 pub mod ops;
 pub mod planner;
+pub mod png_stream;
 pub mod resize;
 pub mod smartcrop;
 #[cfg(feature = "svg")]
@@ -56,6 +63,9 @@ pub struct SvgFontDb;
 pub struct ImageEngine {
     max_src_dimension: u32,
     max_src_pixels: u64,
+    max_animation_frames: u32,
+    max_animation_pixels: u64,
+    animation_timeout: Duration,
     pixel_budget_bytes: u64,
     default_quality: u8,
     queue_timeout: Duration,
@@ -81,6 +91,9 @@ impl ImageEngine {
         Self {
             max_src_dimension: cfg.max_src_dimension,
             max_src_pixels: cfg.max_src_pixels,
+            max_animation_frames: cfg.max_animation_frames,
+            max_animation_pixels: cfg.max_animation_pixels,
+            animation_timeout: Duration::from_millis(cfg.animation_timeout_ms.max(100)),
             pixel_budget_bytes: cfg.pixel_budget_bytes,
             default_quality: cfg.default_quality,
             queue_timeout: Duration::from_millis(cfg.queue_timeout_ms.max(100)),
@@ -149,11 +162,29 @@ impl ImageEngine {
     ) -> Result<TransformOutput, AppError> {
         let start = Instant::now();
         let meta = self.inspect(&src_bytes)?;
-        let target_format = Self::resolve_output_format(
-            req.output_format,
-            preferred_auto_format,
-            meta.format.default_output(),
-        );
+        let is_animated = meta.frame_count > 1;
+        let target_format = if is_animated {
+            animation::resolve_animated_output_format(
+                req.output_format,
+                preferred_auto_format,
+                meta.format.default_output(),
+            )
+        } else {
+            Self::resolve_output_format(
+                req.output_format,
+                preferred_auto_format,
+                meta.format.default_output(),
+            )
+        };
+        let run_animated =
+            is_animated && matches!(target_format, ResolvedFormat::Gif | ResolvedFormat::Webp);
+        if run_animated {
+            animation::check_animation_limits(
+                &meta,
+                self.max_animation_frames,
+                self.max_animation_pixels,
+            )?;
+        }
 
         // Fast-path passthrough: if zero ops, same format, no forced quality/lossless re-encode, and orientation==1
         if req.ops.is_empty()
@@ -203,16 +234,29 @@ impl ImageEngine {
 
         let max_alloc = self.pixel_budget_bytes;
         let svg_fonts = self.svg_fonts.clone();
+        let anim_timeout = self.animation_timeout;
         let out = tokio::task::spawn_blocking(move || {
-            run_pipeline_sync_with_overlays(
-                &src_bytes,
-                &meta,
-                &req,
-                &plan,
-                max_alloc,
-                &overlays,
-                Some(&svg_fonts),
-            )
+            if run_animated {
+                animation::process_animated(
+                    &src_bytes,
+                    &meta,
+                    &req,
+                    &plan,
+                    max_alloc,
+                    &overlays,
+                    anim_timeout,
+                )
+            } else {
+                run_pipeline_sync_with_overlays(
+                    &src_bytes,
+                    &meta,
+                    &req,
+                    &plan,
+                    max_alloc,
+                    &overlays,
+                    Some(&svg_fonts),
+                )
+            }
         })
         .await
         .map_err(|e| AppError::Internal(format!("worker task panicked: {e}")))??;
@@ -234,11 +278,29 @@ impl ImageEngine {
         preferred_auto_format: Option<ResolvedFormat>,
     ) -> Result<TransformOutput, AppError> {
         let meta = self.inspect(src_bytes)?;
-        let target_format = Self::resolve_output_format(
-            req.output_format,
-            preferred_auto_format,
-            meta.format.default_output(),
-        );
+        let is_animated = meta.frame_count > 1;
+        let target_format = if is_animated {
+            animation::resolve_animated_output_format(
+                req.output_format,
+                preferred_auto_format,
+                meta.format.default_output(),
+            )
+        } else {
+            Self::resolve_output_format(
+                req.output_format,
+                preferred_auto_format,
+                meta.format.default_output(),
+            )
+        };
+        let run_animated =
+            is_animated && matches!(target_format, ResolvedFormat::Gif | ResolvedFormat::Webp);
+        if run_animated {
+            animation::check_animation_limits(
+                &meta,
+                self.max_animation_frames,
+                self.max_animation_pixels,
+            )?;
+        }
         let mut overlays = OverlayMap::new();
         for op in &req.ops {
             if let Operation::WatermarkImage { source, .. } = op
@@ -268,6 +330,17 @@ impl ImageEngine {
             }
         }
         let plan = build_plan(&meta, req, target_format, self.default_quality);
+        if run_animated {
+            return animation::process_animated(
+                src_bytes,
+                &meta,
+                req,
+                &plan,
+                self.pixel_budget_bytes,
+                &overlays,
+                self.animation_timeout,
+            );
+        }
         run_pipeline_sync_with_overlays(
             src_bytes,
             &meta,
@@ -340,18 +413,40 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
     overlays: &OverlayMap,
     svg_fonts: Option<&SvgFontDb>,
 ) -> Result<buffer::PixelBuffer, AppError> {
-    let decoded_bytes = if meta.format == InputFormat::Svg {
+    let mut stream_consumed_first_resize = false;
+    let mut buf = if meta.format == InputFormat::Svg {
         decode_svg_pixels(src_bytes, plan.svg_raster_size, max_alloc_bytes, svg_fonts)?
+    } else if let Some(stream_plan) = plan.png_stream_resize {
+        if let Some(resized) = png_stream::decode_and_resize_png_streaming(
+            src_bytes,
+            meta,
+            stream_plan,
+            max_alloc_bytes,
+        )? {
+            stream_consumed_first_resize = true;
+            resized
+        } else {
+            decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?
+        }
     } else {
         decode_pixels(src_bytes, meta, plan.idct_scale_hint, max_alloc_bytes)?
     };
-    let mut buf = decoded_bytes;
 
     if plan.apply_exif_before_ops {
         buf = filter::apply_exif_orientation(buf, meta.orientation);
     }
 
+    let mut pending_stream_resize = stream_consumed_first_resize;
     for op in &req.ops {
+        if pending_stream_resize {
+            if matches!(op, Operation::AutoRotate) && (req.auto_orient || meta.orientation <= 1) {
+                continue;
+            }
+            if matches!(op, Operation::Resize { .. }) {
+                pending_stream_resize = false;
+                continue;
+            }
+        }
         buf = match op {
             Operation::AutoRotate => {
                 // Already applied via plan.apply_exif_before_ops if auto_orient was true;
@@ -480,7 +575,7 @@ pub(crate) fn run_pipeline_sync_with_overlays(
             InputFormat::Heic | InputFormat::Heif => {
                 color::inspect_heif_color_and_metadata(src_bytes, true)
             }
-            InputFormat::Svg => color::SourceColorAndMetadata {
+            InputFormat::Svg | InputFormat::Jxl => color::SourceColorAndMetadata {
                 space: "srgb",
                 ..Default::default()
             },

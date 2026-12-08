@@ -11,6 +11,8 @@ use zune_jpeg::errors::DecodeErrors;
 
 // RGBA output, decoded planes, and working space for container transforms.
 pub(super) const HEIF_DECODE_BYTES_PER_PIXEL: u64 = 10;
+#[cfg(feature = "jxl")]
+pub(super) const JXL_DECODE_BYTES_PER_PIXEL: u64 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(into = "&'static str")]
@@ -19,6 +21,7 @@ pub enum InputFormat {
     Heic,
     Heif,
     Svg,
+    Jxl,
 }
 
 impl InputFormat {
@@ -30,7 +33,7 @@ impl InputFormat {
         match self {
             Self::Encodable(format) => format,
             Self::Heic | Self::Heif => ResolvedFormat::Jpeg,
-            Self::Svg => ResolvedFormat::Png,
+            Self::Svg | Self::Jxl => ResolvedFormat::Png,
         }
     }
 }
@@ -42,6 +45,7 @@ impl From<InputFormat> for &'static str {
             InputFormat::Heic => "heic",
             InputFormat::Heif => "heif",
             InputFormat::Svg => "svg",
+            InputFormat::Jxl => "jxl",
         }
     }
 }
@@ -55,6 +59,10 @@ pub struct ImageMetadata {
     pub has_alpha: bool,
     pub orientation: u8,
     pub space: &'static str,
+    #[serde(skip)]
+    pub png_interlaced: bool,
+    #[serde(skip)]
+    pub frame_count: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -110,6 +118,23 @@ pub fn sniff_header(
         ));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::engine::avif::looks_like_avif(bytes) {
+        let info = crate::engine::avif::sniff_avif_header(bytes)?;
+        validate_dimensions(info.width, info.height, max_dimension, max_pixels)?;
+        return Ok(ImageMetadata {
+            width: info.width,
+            height: info.height,
+            format: InputFormat::Encodable(ResolvedFormat::Avif),
+            channels: info.channels,
+            has_alpha: info.has_alpha,
+            orientation: 1,
+            space: info.space,
+            png_interlaced: false,
+            frame_count: 1,
+        });
+    }
+
     if let Some(format) = heif_format(bytes) {
         let info = heifer::read_info(bytes)
             .map_err(|e| AppError::Processing(format!("failed to read HEIF header: {e}")))?;
@@ -129,6 +154,25 @@ pub fn sniff_header(
             has_alpha: info.has_alpha,
             orientation: 1,
             space: heif_color.space,
+            png_interlaced: false,
+            frame_count: 1,
+        });
+    }
+
+    #[cfg(feature = "jxl")]
+    if crate::engine::jxl::looks_like_jxl(bytes) {
+        let info = crate::engine::jxl::sniff_jxl_header(bytes)?;
+        validate_dimensions(info.width, info.height, max_dimension, max_pixels)?;
+        return Ok(ImageMetadata {
+            width: info.width,
+            height: info.height,
+            format: InputFormat::Jxl,
+            channels: info.channels,
+            has_alpha: info.has_alpha,
+            orientation: 1,
+            space: info.space,
+            png_interlaced: false,
+            frame_count: 1,
         });
     }
 
@@ -144,6 +188,8 @@ pub fn sniff_header(
             has_alpha: true,
             orientation: 1,
             space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
         });
     }
 
@@ -159,6 +205,20 @@ pub fn sniff_header(
         .map_err(|e| AppError::Processing(format!("failed to read image dimensions: {e}")))?;
     validate_dimensions(width, height, max_dimension, max_pixels)?;
     let (channels, has_alpha, space) = sniff_color_info(bytes, format);
+    let png_interlaced = if img_fmt == ImageFormat::Png
+        && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && bytes.len() >= 29
+        && &bytes[12..16] == b"IHDR"
+    {
+        bytes[28] != 0
+    } else {
+        true
+    };
+    let frame_count = match img_fmt {
+        ImageFormat::Gif => sniff_gif_frame_count(bytes),
+        ImageFormat::WebP => sniff_webp_frame_count(bytes),
+        _ => 1,
+    };
 
     Ok(ImageMetadata {
         width,
@@ -168,7 +228,80 @@ pub fn sniff_header(
         has_alpha,
         orientation: read_exif_orientation(bytes).unwrap_or(1),
         space,
+        png_interlaced,
+        frame_count,
     })
+}
+
+fn sniff_gif_frame_count(bytes: &[u8]) -> u32 {
+    if bytes.len() < 13 || (!bytes.starts_with(b"GIF87a") && !bytes.starts_with(b"GIF89a")) {
+        return 1;
+    }
+    let packed = bytes[10];
+    let mut pos = 13usize;
+    if packed & 0x80 != 0 {
+        let gct_len = 3usize * (1usize << ((packed & 0x07) + 1));
+        pos = pos.saturating_add(gct_len);
+    }
+    let mut frames = 0u32;
+    while pos < bytes.len() {
+        match bytes[pos] {
+            0x2C => {
+                // Image Descriptor: 10 bytes header + optional LCT + LZW min code size + sub-blocks
+                if pos + 10 > bytes.len() {
+                    break;
+                }
+                frames = frames.saturating_add(1);
+                let lct_packed = bytes[pos + 9];
+                pos += 10;
+                if lct_packed & 0x80 != 0 {
+                    let lct_len = 3usize * (1usize << ((lct_packed & 0x07) + 1));
+                    pos = pos.saturating_add(lct_len);
+                }
+                if pos >= bytes.len() {
+                    break;
+                }
+                pos += 1; // LZW minimum code size
+                while pos < bytes.len() {
+                    let sz = bytes[pos] as usize;
+                    pos += 1;
+                    if sz == 0 {
+                        break;
+                    }
+                    pos = pos.saturating_add(sz);
+                }
+            }
+            0x21 => {
+                // Extension block: skip label + sub-blocks
+                if pos + 2 > bytes.len() {
+                    break;
+                }
+                pos += 2;
+                while pos < bytes.len() {
+                    let sz = bytes[pos] as usize;
+                    pos += 1;
+                    if sz == 0 {
+                        break;
+                    }
+                    pos = pos.saturating_add(sz);
+                }
+            }
+            0x3B => break, // Trailer
+            _ => break,
+        }
+    }
+    frames.max(1)
+}
+
+fn sniff_webp_frame_count(bytes: &[u8]) -> u32 {
+    let Ok(decoder) = image_webp::WebPDecoder::new(Cursor::new(bytes)) else {
+        return 1;
+    };
+    if decoder.is_animated() {
+        decoder.num_frames().max(1)
+    } else {
+        1
+    }
 }
 
 fn validate_dimensions(
@@ -303,6 +436,11 @@ pub fn decode_pixels(
         return Ok(buf);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if meta.format == InputFormat::Encodable(ResolvedFormat::Avif) {
+        return crate::engine::avif::decode_avif(bytes, meta.space, max_alloc_bytes);
+    }
+
     if meta.format.is_heif() {
         let max_pixels = max_alloc_bytes / HEIF_DECODE_BYTES_PER_PIXEL;
         if u64::from(meta.width) * u64::from(meta.height) > max_pixels {
@@ -321,6 +459,18 @@ pub fn decode_pixels(
             image.height,
             ChannelLayout::Rgba8,
             image.data,
+        ));
+    }
+
+    #[cfg(feature = "jxl")]
+    if meta.format == InputFormat::Jxl {
+        return crate::engine::jxl::decode_jxl(bytes, max_alloc_bytes);
+    }
+
+    #[cfg(not(feature = "jxl"))]
+    if meta.format == InputFormat::Jxl {
+        return Err(AppError::UnsupportedFormat(
+            "JPEG XL support is disabled in this build".into(),
         ));
     }
 
@@ -348,7 +498,7 @@ pub fn decode_pixels(
     Ok(buf)
 }
 
-fn apply_source_color_transform(
+pub(crate) fn apply_source_color_transform(
     buf: &mut PixelBuffer,
     bytes: &[u8],
     format: ResolvedFormat,

@@ -57,7 +57,7 @@ pub fn execute_resize(
     Ok(dst_buf)
 }
 
-type CropBox = (f64, f64, f64, f64);
+pub(crate) type CropBox = (f64, f64, f64, f64);
 
 pub(crate) fn contain_dimensions(sw: u32, sh: u32, tw: u32, th: u32, enlarge: bool) -> (u32, u32) {
     let scale_w = f64::from(tw) / f64::from(sw);
@@ -68,6 +68,83 @@ pub(crate) fn contain_dimensions(sw: u32, sh: u32, tw: u32, th: u32, enlarge: bo
         ((f64::from(sw) * scale).round() as u32).max(1),
         ((f64::from(sh) * scale).round() as u32).max(1),
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compute_non_smart_geometry(
+    sw: u32,
+    sh: u32,
+    width: Option<u32>,
+    height: Option<u32>,
+    scale: Option<f32>,
+    fit: FitMode,
+    gravity: Gravity,
+    enlarge: bool,
+) -> Option<(u32, u32, Option<CropBox>)> {
+    if let Some(s) = scale {
+        let s = if !enlarge { s.min(1.0) } else { s }.max(0.001);
+        let w = ((sw as f32 * s).round() as u32).max(1);
+        let h = ((sh as f32 * s).round() as u32).max(1);
+        return Some((w, h, None));
+    }
+
+    let w_opt = width.filter(|&w| w > 0);
+    let h_opt = height.filter(|&h| h > 0);
+
+    match (w_opt, h_opt) {
+        (None, None) => Some((sw, sh, None)),
+        (Some(mut tw), None) => {
+            if !enlarge && tw > sw {
+                tw = sw;
+            }
+            let ratio = tw as f64 / sw as f64;
+            let th = ((sh as f64 * ratio).round() as u32).max(1);
+            Some((tw.max(1), th, None))
+        }
+        (None, Some(mut th)) => {
+            if !enlarge && th > sh {
+                th = sh;
+            }
+            let ratio = th as f64 / sh as f64;
+            let tw = ((sw as f64 * ratio).round() as u32).max(1);
+            Some((tw, th.max(1), None))
+        }
+        (Some(mut tw), Some(mut th)) => match fit {
+            FitMode::Contain => {
+                let (out_w, out_h) = contain_dimensions(sw, sh, tw, th, enlarge);
+                Some((out_w, out_h, None))
+            }
+            FitMode::Exact => {
+                if !enlarge {
+                    tw = tw.min(sw);
+                    th = th.min(sh);
+                }
+                Some((tw.max(1), th.max(1), None))
+            }
+            FitMode::Cover => {
+                if !enlarge {
+                    tw = tw.min(sw);
+                    th = th.min(sh);
+                }
+                let src_aspect = sw as f64 / sh as f64;
+                let dst_aspect = tw as f64 / th as f64;
+                if (src_aspect - dst_aspect).abs() < 1e-4 {
+                    Some((tw, th, None))
+                } else if src_aspect > dst_aspect {
+                    let cw = sh as f64 * dst_aspect;
+                    let ch = sh as f64;
+                    let (ox, _) = gravity.align_offset(sw, sh, cw.round() as u32, sh);
+                    Some((tw, th, Some((ox as f64, 0.0, cw, ch))))
+                } else {
+                    let cw = sw as f64;
+                    let ch = sw as f64 / dst_aspect;
+                    let (_, oy) = gravity.align_offset(sw, sh, sw, ch.round() as u32);
+                    Some((tw, th, Some((0.0, oy as f64, cw, ch))))
+                }
+            }
+            FitMode::Smart => None,
+        },
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -82,77 +159,20 @@ fn compute_geometry(
     enlarge: bool,
     src_buf: &PixelBuffer,
 ) -> (u32, u32, Option<CropBox>) {
-    if let Some(s) = scale {
-        let s = if !enlarge { s.min(1.0) } else { s }.max(0.001);
-        let w = ((sw as f32 * s).round() as u32).max(1);
-        let h = ((sh as f32 * s).round() as u32).max(1);
-        return (w, h, None);
+    if let Some(geom) =
+        compute_non_smart_geometry(sw, sh, width, height, scale, fit, gravity, enlarge)
+    {
+        return geom;
     }
 
-    let w_opt = width.filter(|&w| w > 0);
-    let h_opt = height.filter(|&h| h > 0);
-
-    match (w_opt, h_opt) {
-        (None, None) => (sw, sh, None),
-        (Some(mut tw), None) => {
-            if !enlarge && tw > sw {
-                tw = sw;
-            }
-            let ratio = tw as f64 / sw as f64;
-            let th = ((sh as f64 * ratio).round() as u32).max(1);
-            (tw.max(1), th, None)
-        }
-        (None, Some(mut th)) => {
-            if !enlarge && th > sh {
-                th = sh;
-            }
-            let ratio = th as f64 / sh as f64;
-            let tw = ((sw as f64 * ratio).round() as u32).max(1);
-            (tw, th.max(1), None)
-        }
-        (Some(mut tw), Some(mut th)) => match fit {
-            FitMode::Contain => {
-                let (out_w, out_h) = contain_dimensions(sw, sh, tw, th, enlarge);
-                (out_w, out_h, None)
-            }
-            FitMode::Exact => {
-                if !enlarge {
-                    tw = tw.min(sw);
-                    th = th.min(sh);
-                }
-                (tw.max(1), th.max(1), None)
-            }
-            FitMode::Cover => {
-                if !enlarge {
-                    tw = tw.min(sw);
-                    th = th.min(sh);
-                }
-                let src_aspect = sw as f64 / sh as f64;
-                let dst_aspect = tw as f64 / th as f64;
-                if (src_aspect - dst_aspect).abs() < 1e-4 {
-                    (tw, th, None)
-                } else if src_aspect > dst_aspect {
-                    let cw = sh as f64 * dst_aspect;
-                    let ch = sh as f64;
-                    let (ox, _) = gravity.align_offset(sw, sh, cw.round() as u32, sh);
-                    (tw, th, Some((ox as f64, 0.0, cw, ch)))
-                } else {
-                    let cw = sw as f64;
-                    let ch = sw as f64 / dst_aspect;
-                    let (_, oy) = gravity.align_offset(sw, sh, sw, ch.round() as u32);
-                    (tw, th, Some((0.0, oy as f64, cw, ch)))
-                }
-            }
-            FitMode::Smart => {
-                if !enlarge {
-                    tw = tw.min(sw);
-                    th = th.min(sh);
-                }
-                let crop = find_smart_crop(src_buf, tw, th);
-                (tw, th, Some(crop))
-            }
-        },
+    let mut tw = width.filter(|&w| w > 0).unwrap_or(sw);
+    let mut th = height.filter(|&h| h > 0).unwrap_or(sh);
+    if !enlarge {
+        tw = tw.min(sw);
+        th = th.min(sh);
     }
+    let crop = find_smart_crop(src_buf, tw, th);
+    (tw, th, Some(crop))
 }
 
 #[cfg(test)]

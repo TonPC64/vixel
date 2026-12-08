@@ -1,5 +1,20 @@
+#[cfg(feature = "jxl")]
+use crate::engine::decode::JXL_DECODE_BYTES_PER_PIXEL;
 use crate::engine::decode::{HEIF_DECODE_BYTES_PER_PIXEL, ImageMetadata, InputFormat};
-use crate::engine::ops::{FitMode, Operation, ResolvedFormat, TransformRequest};
+use crate::engine::ops::{FitMode, Gravity, Operation, ResolvedFormat, TransformRequest};
+use crate::engine::resize::contain_dimensions;
+
+#[derive(Debug, Clone, Copy)]
+pub struct PngStreamResizePlan {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub scale: Option<f32>,
+    pub fit: FitMode,
+    pub gravity: Gravity,
+    pub enlarge: bool,
+    pub dst_w: u32,
+    pub dst_h: u32,
+}
 
 /// Execution plan produced before allocating pixel buffers.
 /// Computes JPEG IDCT shrink-on-decode hints and exact peak memory permit size.
@@ -7,6 +22,7 @@ use crate::engine::ops::{FitMode, Operation, ResolvedFormat, TransformRequest};
 pub struct ExecutionPlan {
     pub idct_scale_hint: Option<(u16, u16)>,
     pub svg_raster_size: Option<(u32, u32)>,
+    pub png_stream_resize: Option<PngStreamResizePlan>,
     pub estimated_peak_bytes: u64,
     pub apply_exif_before_ops: bool,
     pub target_format: ResolvedFormat,
@@ -28,6 +44,7 @@ pub fn build_plan(
     // and the source is JPEG, we can safely shrink-on-decode via IDCT (1/2, 1/4, 1/8) with 2x Nyquist margin!
     let mut idct_scale_hint = None;
     let mut svg_raster_size = None;
+    let mut png_stream_resize = None;
     let mut post_first_op_pixels = (oriented_w as u64) * (oriented_h as u64);
 
     if let Some(Operation::Resize {
@@ -35,8 +52,8 @@ pub fn build_plan(
         height,
         scale,
         fit,
+        gravity,
         enlarge,
-        ..
     }) = req
         .ops
         .iter()
@@ -46,7 +63,48 @@ pub fn build_plan(
             estimate_resize_dims(oriented_w, oriented_h, *width, *height, *scale, *enlarge);
         post_first_op_pixels = (dst_w as u64) * (dst_h as u64);
 
-        if meta.format == InputFormat::Svg
+        let is_first_pixel_op = req
+            .ops
+            .iter()
+            .find(|op| {
+                !matches!(op, Operation::AutoRotate) || (!req.auto_orient && meta.orientation > 1)
+            })
+            .is_some_and(|op| matches!(op, Operation::Resize { .. }));
+
+        if meta.format == InputFormat::Encodable(ResolvedFormat::Png)
+            && !meta.png_interlaced
+            && u64::from(meta.width) * u64::from(meta.height) >= 2_500_000
+            && (!apply_exif || !matches!(meta.orientation, 5..=8))
+            && is_first_pixel_op
+            && !matches!(fit, FitMode::Smart)
+        {
+            let (actual_w, actual_h) = if *fit == FitMode::Contain && scale.is_none() {
+                if let (Some(tw), Some(th)) = (width.filter(|&w| w > 0), height.filter(|&h| h > 0))
+                {
+                    contain_dimensions(oriented_w, oriented_h, tw, th, *enlarge)
+                } else {
+                    (dst_w, dst_h)
+                }
+            } else {
+                (dst_w, dst_h)
+            };
+            if actual_h <= meta.height
+                && (u64::from(actual_w) * u64::from(actual_h))
+                    < (u64::from(meta.width) * u64::from(meta.height))
+            {
+                post_first_op_pixels = u64::from(actual_w) * u64::from(actual_h);
+                png_stream_resize = Some(PngStreamResizePlan {
+                    width: *width,
+                    height: *height,
+                    scale: *scale,
+                    fit: *fit,
+                    gravity: *gravity,
+                    enlarge: *enlarge,
+                    dst_w: actual_w,
+                    dst_h: actual_h,
+                });
+            }
+        } else if meta.format == InputFormat::Svg
             && !req
                 .ops
                 .iter()
@@ -119,12 +177,34 @@ pub fn build_plan(
     };
 
     let bpp = (meta.channels.max(1) as u64).min(4);
-    let (decode_bpp, resize_bpp) = if meta.format.is_heif() {
-        (HEIF_DECODE_BYTES_PER_PIXEL, 4)
+    let (decode_bpp, resize_bpp) =
+        if meta.format.is_heif() || meta.format == InputFormat::Encodable(ResolvedFormat::Avif) {
+            (HEIF_DECODE_BYTES_PER_PIXEL, 4)
+        } else if meta.format == InputFormat::Jxl {
+            #[cfg(feature = "jxl")]
+            {
+                (JXL_DECODE_BYTES_PER_PIXEL, 4)
+            }
+            #[cfg(not(feature = "jxl"))]
+            {
+                (bpp, bpp.max(3))
+            }
+        } else {
+            (bpp, bpp.max(3))
+        };
+    let src_buf_bytes = if meta.frame_count > 1
+        && matches!(
+            negotiated_format,
+            ResolvedFormat::Gif | ResolvedFormat::Webp
+        ) {
+        // Animated pipeline keeps 1 RGBA canvas + optional DisposePrevious backup (2 * src_w * src_h * 4).
+        (meta.width as u64) * (meta.height as u64) * 8
+    } else if let Some(stream) = png_stream_resize {
+        // Streaming PNG decode allocates one scanline + compact horizontal/vertical f32 ring buffers.
+        u64::from(meta.width) * decode_bpp + u64::from(stream.dst_w) * 160
     } else {
-        (bpp, bpp.max(3))
+        decoded_pixels * decode_bpp
     };
-    let src_buf_bytes = decoded_pixels * decode_bpp;
     let dst_buf_bytes = post_first_op_pixels * resize_bpp;
     let max_overlay_bytes = req
         .ops
@@ -149,6 +229,7 @@ pub fn build_plan(
     ExecutionPlan {
         idct_scale_hint,
         svg_raster_size,
+        png_stream_resize,
         estimated_peak_bytes,
         apply_exif_before_ops: apply_exif,
         target_format: negotiated_format,
@@ -216,6 +297,8 @@ mod tests {
             has_alpha: false,
             orientation: 6, // 90° CW -> oriented is 4000x6000
             space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
         };
         let req = TransformRequest {
             ops: vec![Operation::Resize {
@@ -251,6 +334,8 @@ mod tests {
             has_alpha: false,
             orientation: 1,
             space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
         };
         let req = TransformRequest {
             ops: vec![
@@ -285,6 +370,8 @@ mod tests {
             has_alpha: false,
             orientation: 1,
             space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
         };
         let req = TransformRequest {
             output_format: OutputFormat::Blurhash,
@@ -292,5 +379,44 @@ mod tests {
         };
         let plan = build_plan(&meta, &req, ResolvedFormat::Blurhash, 82);
         assert_eq!(plan.idct_scale_hint, Some((32, 32)));
+    }
+
+    #[test]
+    fn test_planner_png_streaming_checks_interlace_and_op_order() {
+        let resize_req = TransformRequest {
+            ops: vec![Operation::Resize {
+                width: Some(400),
+                height: Some(300),
+                scale: None,
+                fit: FitMode::Cover,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }],
+            output_format: OutputFormat::Png,
+            ..Default::default()
+        };
+
+        let non_interlaced = ImageMetadata {
+            width: 6000,
+            height: 4000,
+            format: InputFormat::Encodable(ResolvedFormat::Png),
+            channels: 4,
+            has_alpha: true,
+            orientation: 1,
+            space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
+        };
+        let stream_plan = build_plan(&non_interlaced, &resize_req, ResolvedFormat::Png, 82);
+        assert!(stream_plan.png_stream_resize.is_some());
+        assert!(stream_plan.estimated_peak_bytes < 2 * 1024 * 1024);
+
+        let interlaced = ImageMetadata {
+            png_interlaced: true,
+            ..non_interlaced.clone()
+        };
+        let adam7_plan = build_plan(&interlaced, &resize_req, ResolvedFormat::Png, 82);
+        assert!(adam7_plan.png_stream_resize.is_none());
+        assert!(adam7_plan.estimated_peak_bytes > 90 * 1024 * 1024);
     }
 }
