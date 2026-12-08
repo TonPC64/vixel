@@ -7,6 +7,7 @@
 [![CI](https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
 [![Release](https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg)](https://github.com/TonPC64/vixel/releases)
 [![Crates.io](https://img.shields.io/crates/v/vixel.svg)](https://crates.io/crates/vixel)
+[![npm](https://img.shields.io/npm/v/%40tonpc64%2Fvixel-wasm.svg)](https://www.npmjs.com/package/@tonpc64/vixel-wasm)
 [![Docs.rs](https://docs.rs/vixel/badge.svg)](https://docs.rs/vixel)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 
@@ -94,15 +95,16 @@ The live demo processes images locally. It previews photos on selection, shows t
 
 ## Benchmark Overview
 
-This Linux `x86_64` shootout used 4-vCPU containers and camera JPEGs from `picsum.photos`. The cold resize tests requested JPEG quality 82 with a 512 MiB memory limit.
+The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.6.0` using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0` single-core `dhat` live-heap microbenchmarks:
 
 ![Real-Photo Throughput Comparison](docs/assets/bench-performance.svg)
 
 ![Memory Footprint & Container Size](docs/assets/bench-memory.svg)
 
-- **Cold JPEG resize.** Vixel `v0.6.0` led both tests at **37.6 req/s** for 12 MP (`273.9 MiB` peak, zero errors) and **150.2 req/s** for 1080p (vs `imgproxy` at `125.4 req/s`; on 12 MP `c=8`, all four peers hit the 512 MiB limit).
-- **Warm in-memory cache.** Vixel served **57,047.1 req/s** at `2.26 ms` p99. `imageproxy` served `4,641.1 req/s` at `108.69 ms` p99.
-- **128 MiB burst.** Vixel completed **132 requests with zero errors** (`19.5 req/s`) at concurrency 16. All four peers were OOM-killed before completing a request.
+- **Cold JPEG resize (`v0.6.0`).** Vixel led both tests at **37.6 req/s** for 12 MP (`273.9 MiB` peak, zero errors) and **150.2 req/s** for 1080p (vs `imgproxy` at `125.4 req/s`; on 12 MP `c=8`, all four peers hit the 512 MiB limit).
+- **Warm in-memory cache (`v0.6.0`).** Vixel served **57,047.1 req/s** at `2.26 ms` p99. `imageproxy` served `4,641.1 req/s` at `108.69 ms` p99.
+- **128 MiB burst (`v0.6.0`).** Vixel completed **132 requests with zero errors** (`19.5 req/s`) at concurrency 16. All four peers were OOM-killed before completing a request.
+- **Streaming PNG & animation live heap (`v0.7.0`, `dhat`).** Resizing a `6000×4000` (24 MP) RGBA PNG → `400×300` JPEG peaks at **3.29 MiB** (`3,369 KiB`, vs ~91.6 MiB raw); resizing a 100-frame `256×256` GIF → `128×128` Animated WebP peaks at **1.44 MiB** (`1,477 KiB`, vs ~25 MiB if all frames buffered).
 
 See the measured image digest, methodology, and full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
@@ -112,7 +114,7 @@ On two JPEG thumbnail workloads, the current WASM build had 3–46% lower median
 
 ## Architecture Highlights
 
-- **Scaled IDCT Decode**: When both source dimensions are at least `4x` the target, the planner can decode JPEGs at `1/2`, `1/4`, or `1/8` resolution before resizing. In the live-heap benchmark, resizing a 12 MP (`4000x3000`) JPEG to `300x200` peaks at **1.82 MiB** vs **46.88 MiB** in standard `RGBA8` pipelines (25.7x lower) and finishes in **22.7 ms** vs **104.3 ms** (4.59x faster).
+- **Scaled IDCT & Streaming PNG/Animation (`dhat` Live Heap)**: When both source dimensions are at least `4x` the target, JPEGs decode at `1/2`, `1/4`, or `1/8` via IDCT (**1.82 MiB** peak live heap for `4000x3000` → `300x200` vs **46.88 MiB** naive `RGBA8`, 25.7× lower; `22.7 ms` vs `104.3 ms`). For `v0.7.0+`, non-interlaced PNGs `>= 2.5 MP` stream scanlines row-by-row (**3.29 MiB** peak heap for `6000x4000` RGBA → `400x300` vs ~96 MB raw), and multi-frame GIF/WebP animations stream in $O(\text{single frame})$ heap (**1.44 MiB** for 100 frames of `256x256` → `128x128` WebP vs ~26 MiB).
 - **Native Channel SIMD Pipeline**: Uses `libjpeg-turbo-rs` for progressive RGB JPEGs within the decode budget, with `jpeg-decoder` (scaled IDCT) and `zune-jpeg` (full resolution) as fallbacks. `fast_image_resize` applies SIMD Lanczos3 with premultiplied alpha, and the pipeline keeps grayscale (`L8`) and opaque RGB (`Rgb8`) buffers compact through encoding.
 - **Container Cgroup Auto-Tuning**: Reads `/sys/fs/cgroup/memory.max` and `cpu.max` on boot to size worker threads, L1 cache capacity, pre-fetch pipeline concurrency, and a byte-weighted pixel memory semaphore. Paired with `mimalloc` (`MIMALLOC_PURGE_DELAY=0`) and thread-local encode scratch arenas, `vixel` keeps resident memory flat under sustained load.
 - **Zero-Copy Tiered Cache & Coalescing**: Byte-weighted `moka` L1 RAM cache (`bytes::Bytes`) backed by optional OpenDAL L2 storage (`disk`, `redis`, `s3`), with singleflight request deduplication on cold misses.
