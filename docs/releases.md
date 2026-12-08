@@ -1,6 +1,6 @@
 # Vixel Release Notes
 
-Detailed release history for **`TonPC64/vixel`**, covering pure-Rust codec additions, API changes, memory/throughput improvements, and container releases.
+Detailed release history for **`TonPC64/vixel`**, covering pure-Rust codec additions, API changes, memory/throughput improvements, and container releases. For step-by-step release instructions, see the [Publish & Release Guide](https://github.com/TonPC64/vixel/blob/main/docs/release.md).
 
 ## v0.7.0 — Next-Gen Decoders & Streaming Formats
 
