@@ -41,7 +41,7 @@ An 800×600 RGB JPEG can produce the following result. The dimensions are those 
 {"width":800,"height":600,"type":"jpeg","space":"srgb","hasAlpha":false,"channels":3,"orientation":1}
 ```
 
-The fields match the server's `/info` response. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults. [Server guide](server.md#inspect-image-metadata)
+The fields match the server's `/info` response (supporting JPEG, PNG, WebP, GIF, TIFF, HEIC/HEIF, AVIF, JXL, and SVG inputs, plus streaming PNG/animation resizing in `img process`). For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults. [Server guide](server.md#inspect-image-metadata)
 
 For HEIC and HEIF, `img info` reports the displayed dimensions after applying the container's rotation and crop to the header dimensions, with `orientation` set to `1`.
 

@@ -56,7 +56,13 @@ curl -fsSG http://localhost:8080/info \
 curl -fsS --data-binary @photo.jpg http://localhost:8080/info
 ```
 
-The JSON includes `width`, `height`, `type`, `space`, `hasAlpha`, `channels`, and EXIF `orientation` (pass `?blurhash=true` to also compute and include `"blurhash"`). The dimensions describe the source before EXIF rotation. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults. Sandboxed `.svg` and `.svgz` inputs report `"type": "svg"` with their intrinsic `viewBox` dimensions (`VIXEL_SVG_FONTS_DIR` / `svg_fonts_dir` optionally loads `.ttf`/`.otf` fonts for `<text>` nodes).
+The JSON includes `width`, `height`, `type`, `space`, `hasAlpha`, `channels`, and EXIF `orientation` (pass `?blurhash=true` to also compute and include `"blurhash"`). The dimensions describe the source before EXIF rotation. Supported `"type"` values include `jpeg`, `png`, `webp`, `gif`, `tiff`, `heic`, `heif`, `avif`, `jxl`, and `svg`. For WebP, GIF, and TIFF, `space`, `hasAlpha`, and `channels` use format defaults. Sandboxed `.svg` and `.svgz` inputs report `"type": "svg"` with their intrinsic `viewBox` dimensions (`VIXEL_SVG_FONTS_DIR` / `svg_fonts_dir` optionally loads `.ttf`/`.otf` fonts for `<text>` nodes).
+
+## Next-gen & animated formats (`v0.7.0+`)
+
+- **AVIF & JPEG XL (`.avif`, `.jxl`)**: Decoded natively in pure Rust (`rav1d` + `avif-parse` for 8/10/12-bit AVIF; `jxl-oxide` + `moxcms` for `.jxl` bare codestreams and containers) and transcoded to JPEG, PNG, WebP, AVIF, GIF, TIFF, or BlurHash.
+- **Large non-interlaced PNGs**: When `resize` is the first geometric operation and the source exceeds 2.5 MP, Vixel streams scanlines row-by-row via `png::Reader::next_row()` instead of buffering the full uncompressed frame.
+- **Animated GIF & Animated WebP**: Multi-frame GIFs and Animated WebPs resize frame-by-frame in O(single-frame) memory (`max_animation_frames`, `max_animation_pixels`, and `animation_timeout_ms` guardrails). With `type=auto`, Vixel preserves animation—preferring Animated WebP when `Accept: image/webp` is negotiated and falling back to Animated GIF.
 
 ## Convert HEIC and HEIF photos
 
@@ -156,9 +162,9 @@ All published variants support Linux amd64 and arm64. Use a full version tag to 
 
 | Runtime | Tags |
 | --- | --- |
-| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.6.0-alpine`, `0.6.0-alpine3.24` |
-| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.6.0-alpine3.23` |
-| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.6.0` and `0.6.0-bookworm` |
+| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.7.0-alpine`, `0.7.0-alpine3.24` |
+| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.7.0-alpine3.23` |
+| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.7.0` and `0.7.0-bookworm` |
 
 Run these commands from the Vixel checkout to build the images locally or start the Compose stack. The `full` Compose profile adds Redis and MinIO.
 

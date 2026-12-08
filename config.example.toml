@@ -13,6 +13,9 @@ pixel_budget_bytes = 536870912   # 512 MiB byte-weighted concurrent pixel budget
 max_src_bytes = 33554432         # 32 MiB max upstream download / upload
 max_src_dimension = 16384        # Max width/height in pixels
 max_src_pixels = 100000000       # 100 MP max resolution
+max_animation_frames = 250       # Max frames for animated GIF/WebP resizing
+max_animation_pixels = 100000000 # Max width * height * frames across animation
+animation_timeout_ms = 30000     # Per-request animation encode deadline
 queue_timeout_ms = 5000
 
 # Content Negotiation & Output Defaults
@@ -31,7 +34,7 @@ allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 
 
 # Sources & Optional SVG Fonts
 http_timeout_secs = 15
-http_user_agent = "vixel/0.6.0"
+http_user_agent = "vixel/0.7.0"
 # fs_root = "/var/lib/vixel/images"
 # svg_fonts_dir = "/etc/vixel/fonts"   # Opt-in .ttf/.otf/.ttc directory for SVG <text> rendering
 
