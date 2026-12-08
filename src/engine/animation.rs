@@ -1004,5 +1004,34 @@ mod tests {
         let _ = engine
             .execute_sync(&offset_gif, &ext_trim_req, None)
             .unwrap();
+
+        // Sub-rect GIF frames with left/top offsets and partial alpha compositing + Background disposal
+        let mut sub_gif = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut sub_gif, 16, 16, &[]).unwrap();
+            for i in 0..2u8 {
+                let mut px = vec![0u8; 8 * 8 * 4];
+                for p in px.as_chunks_mut::<4>().0 {
+                    p.copy_from_slice(&[50 + i * 60, 140, 220, if i == 0 { 255 } else { 128 }]);
+                }
+                let mut f = gif::Frame::from_rgba_speed(8, 8, &mut px, 10);
+                f.left = 4;
+                f.top = 4;
+                f.dispose = gif::DisposalMethod::Background;
+                f.delay = 4;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        let sub_out = engine
+            .execute_sync(
+                &sub_gif,
+                &TransformRequest {
+                    output_format: OutputFormat::Gif,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(sub_out.format, ResolvedFormat::Gif);
     }
 }

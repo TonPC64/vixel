@@ -149,4 +149,26 @@ fn test_vixel_server_cli_doctor_and_sign() {
     assert!(sign.status.success());
     let signed_path = String::from_utf8_lossy(&sign.stdout);
     assert!(signed_path.trim().starts_with("/px/"));
+
+    // Start `vixel-server serve` on ephemeral port 0 and shut it down cleanly with SIGTERM
+    #[cfg(unix)]
+    {
+        let mut child = Command::new(server_bin)
+            .args([
+                "serve",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "0",
+                "--workers",
+                "1",
+            ])
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let pid = child.id().to_string();
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let status = child.wait().unwrap();
+        assert!(status.success(), "server did not exit cleanly on SIGTERM");
+    }
 }

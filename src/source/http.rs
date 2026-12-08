@@ -341,6 +341,9 @@ mod tests {
                     } else if req.contains("GET /redir ") {
                         b"HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                             .to_vec()
+                    } else if req.contains("GET /loop ") {
+                        b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
                     } else {
                         b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                             .to_vec()
@@ -375,7 +378,7 @@ mod tests {
         assert!(src.fetch(&format!("ftp://{addr}/ok")).await.is_err());
         assert!(src.fetch("not a url").await.is_err());
 
-        // Redirect follows Location safely when allow_private_ips = true
+        // Redirect follows Location safely when allow_private_ips = true; loop hits max redirects
         assert_eq!(
             src.fetch(&format!("http://{addr}/redir"))
                 .await
@@ -383,6 +386,18 @@ mod tests {
                 .as_ref(),
             b"hello"
         );
+        assert!(src.fetch(&format!("http://{addr}/loop")).await.is_err());
+
+        // Wildcard allowed_hosts check
+        let mut wild_cfg = AppConfig::auto_tuned(&sys);
+        wild_cfg.allowed_hosts = vec!["*.example.com".into()];
+        let wild_src = HttpSource::new(&wild_cfg).unwrap();
+        assert!(
+            wild_src
+                .validate_url("https://cdn.example.com/a.png")
+                .is_ok()
+        );
+        assert!(wild_src.validate_url("https://evil.org/a.png").is_err());
 
         // Private IP blocked when allow_private_ips = false
         let mut strict_cfg = AppConfig::auto_tuned(&sys);

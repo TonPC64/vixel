@@ -1012,5 +1012,46 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(anim_out.format, ResolvedFormat::Gif);
+
+        // WebP auto_quality + quantized PNG max_bytes + strip_metadata=false
+        let mut raw_png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(64, 64, |x, y| {
+            image::Rgb([(x * 4) as u8, (y * 4) as u8, ((x + y) * 2) as u8])
+        }))
+        .write_to(
+            &mut std::io::Cursor::new(&mut raw_png),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        let webp_aq = TransformRequest {
+            output_format: OutputFormat::Webp,
+            quality: Some(90),
+            auto_quality: Some(0.90),
+            strip_metadata: false,
+            ..Default::default()
+        };
+        assert!(
+            !engine
+                .execute_sync(&raw_png, &webp_aq, None)
+                .unwrap()
+                .bytes
+                .is_empty()
+        );
+
+        let png_mb = TransformRequest {
+            output_format: OutputFormat::Png,
+            png_quantize: true,
+            max_bytes: Some(4096),
+            ..Default::default()
+        };
+        assert!(
+            engine
+                .execute_sync(&raw_png, &png_mb, None)
+                .unwrap()
+                .bytes
+                .len()
+                <= 4096
+        );
     }
 }
