@@ -73,6 +73,7 @@ pub fn build_plan(
 
         if meta.format == InputFormat::Encodable(ResolvedFormat::Png)
             && !meta.png_interlaced
+            && u64::from(meta.width) * u64::from(meta.height) >= 2_500_000
             && (!apply_exif || !matches!(meta.orientation, 5..=8))
             && is_first_pixel_op
             && !matches!(fit, FitMode::Smart)

@@ -104,29 +104,83 @@ fn resample_horizontal_row(
     x_filters: &AxisFilters,
     horiz_out: &mut [f32],
 ) {
-    let ch = layout.channels() as usize;
-    let has_alpha = layout.has_alpha();
-    for (dx, tap) in x_filters.taps.iter().enumerate() {
-        let mut acc = [0.0f32; 4];
-        let tap_weights = &x_filters.weights
-            [tap.weight_offset..tap.weight_offset + (tap.end - tap.start + 1) as usize];
-        for (offset, &w) in tap_weights.iter().enumerate() {
-            let sx = (tap.start as usize + offset) * ch;
-            if has_alpha {
-                let a = f32::from(src_row[sx + ch - 1]);
-                let alpha_norm = a * (1.0 / 255.0);
-                for c in 0..(ch - 1) {
-                    acc[c] += w * f32::from(src_row[sx + c]) * alpha_norm;
+    match layout {
+        ChannelLayout::Rgba8 => {
+            for (dx, tap) in x_filters.taps.iter().enumerate() {
+                let start = tap.start as usize;
+                let count = (tap.end - tap.start + 1) as usize;
+                let tap_weights = &x_filters.weights[tap.weight_offset..tap.weight_offset + count];
+                let src_slice = &src_row[start * 4..(start + count) * 4];
+                let mut r = 0.0f32;
+                let mut g = 0.0f32;
+                let mut b = 0.0f32;
+                let mut a = 0.0f32;
+                for (px, &w) in src_slice.as_chunks::<4>().0.iter().zip(tap_weights.iter()) {
+                    let af = f32::from(px[3]);
+                    let wa = w * af * (1.0 / 255.0);
+                    r += wa * f32::from(px[0]);
+                    g += wa * f32::from(px[1]);
+                    b += wa * f32::from(px[2]);
+                    a += w * af;
                 }
-                acc[ch - 1] += w * a;
-            } else {
-                for c in 0..ch {
-                    acc[c] += w * f32::from(src_row[sx + c]);
-                }
+                let dst = &mut horiz_out[dx * 4..dx * 4 + 4];
+                dst[0] = r;
+                dst[1] = g;
+                dst[2] = b;
+                dst[3] = a;
             }
         }
-        let dst_idx = dx * ch;
-        horiz_out[dst_idx..dst_idx + ch].copy_from_slice(&acc[..ch]);
+        ChannelLayout::Rgb8 => {
+            for (dx, tap) in x_filters.taps.iter().enumerate() {
+                let start = tap.start as usize;
+                let count = (tap.end - tap.start + 1) as usize;
+                let tap_weights = &x_filters.weights[tap.weight_offset..tap.weight_offset + count];
+                let src_slice = &src_row[start * 3..(start + count) * 3];
+                let mut r = 0.0f32;
+                let mut g = 0.0f32;
+                let mut b = 0.0f32;
+                for (px, &w) in src_slice.as_chunks::<3>().0.iter().zip(tap_weights.iter()) {
+                    r += w * f32::from(px[0]);
+                    g += w * f32::from(px[1]);
+                    b += w * f32::from(px[2]);
+                }
+                let dst = &mut horiz_out[dx * 3..dx * 3 + 3];
+                dst[0] = r;
+                dst[1] = g;
+                dst[2] = b;
+            }
+        }
+        ChannelLayout::La8 => {
+            for (dx, tap) in x_filters.taps.iter().enumerate() {
+                let start = tap.start as usize;
+                let count = (tap.end - tap.start + 1) as usize;
+                let tap_weights = &x_filters.weights[tap.weight_offset..tap.weight_offset + count];
+                let src_slice = &src_row[start * 2..(start + count) * 2];
+                let mut l = 0.0f32;
+                let mut a = 0.0f32;
+                for (px, &w) in src_slice.as_chunks::<2>().0.iter().zip(tap_weights.iter()) {
+                    let af = f32::from(px[1]);
+                    l += w * af * (1.0 / 255.0) * f32::from(px[0]);
+                    a += w * af;
+                }
+                let dst = &mut horiz_out[dx * 2..dx * 2 + 2];
+                dst[0] = l;
+                dst[1] = a;
+            }
+        }
+        ChannelLayout::L8 => {
+            for (dx, tap) in x_filters.taps.iter().enumerate() {
+                let start = tap.start as usize;
+                let count = (tap.end - tap.start + 1) as usize;
+                let tap_weights = &x_filters.weights[tap.weight_offset..tap.weight_offset + count];
+                let src_slice = &src_row[start..start + count];
+                let mut l = 0.0f32;
+                for (&px, &w) in src_slice.iter().zip(tap_weights.iter()) {
+                    l += w * f32::from(px);
+                }
+                horiz_out[dx] = l;
+            }
+        }
     }
 }
 
