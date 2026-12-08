@@ -896,5 +896,57 @@ mod tests {
         };
         let out_bg = engine.execute_sync(&bg_gif, &req_bg, None).unwrap();
         assert_eq!(out_bg.format, ResolvedFormat::Gif);
+
+        // Animated GIF -> Animated WebP -> Animated WebP with Extract, Trim, FlipHorizontal, Sharpen, WatermarkImage
+        let webp_req = TransformRequest {
+            ops: vec![Operation::Resize {
+                width: Some(16),
+                height: Some(12),
+                scale: None,
+                fit: FitMode::Contain,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }],
+            output_format: OutputFormat::Webp,
+            ..Default::default()
+        };
+        let anim_webp = engine.execute_sync(&bg_gif, &webp_req, None).unwrap();
+        assert_eq!(anim_webp.format, ResolvedFormat::Webp);
+
+        let mut badge_png = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut badge_png, 4, 4);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[255u8; 4 * 4 * 4]).unwrap();
+        }
+        use base64::Engine as _;
+        let badge_uri = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&badge_png)
+        );
+        let webp_ops_req = TransformRequest {
+            ops: vec![
+                Operation::FlipHorizontal,
+                Operation::Sharpen { sigma: 1.0 },
+                Operation::WatermarkImage {
+                    source: badge_uri,
+                    opacity: 0.5,
+                    gravity: Gravity::SouthEast,
+                    scale: 0.25,
+                    x_offset: 0,
+                    y_offset: 0,
+                    x_offset_pct: 0.0,
+                    y_offset_pct: 0.0,
+                },
+            ],
+            output_format: OutputFormat::Webp,
+            ..Default::default()
+        };
+        let anim_webp2 = engine
+            .execute_sync(&anim_webp.bytes, &webp_ops_req, None)
+            .unwrap();
+        assert_eq!(anim_webp2.format, ResolvedFormat::Webp);
     }
 }

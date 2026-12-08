@@ -893,5 +893,76 @@ mod tests {
         let complex_out = engine.execute_sync(&png_bytes, &complex_req, None).unwrap();
         assert_eq!(complex_out.format, ResolvedFormat::Webp);
         assert!(!complex_out.bytes.is_empty());
+
+        // Exercise remaining pipeline ops (Extract, Trim, Rotate, Flips, Blur, Sharpen, Grayscale, WatermarkText)
+        let _ = engine.available_workers();
+        assert_eq!(engine.active_memory_budget_used_bytes(), 0);
+        assert_eq!(
+            ImageEngine::resolve_output_format(
+                OutputFormat::Auto,
+                Some(ResolvedFormat::Avif),
+                ResolvedFormat::Jpeg,
+            ),
+            ResolvedFormat::Avif
+        );
+        let ops_req = TransformRequest {
+            ops: vec![
+                Operation::AutoRotate,
+                Operation::Extract {
+                    left: 8,
+                    top: 8,
+                    width: 64,
+                    height: 64,
+                },
+                Operation::Trim {
+                    threshold: 5,
+                    color: None,
+                },
+                Operation::Rotate {
+                    angle: crate::engine::ops::Rotation::Deg90,
+                },
+                Operation::FlipHorizontal,
+                Operation::FlipVertical,
+                Operation::Blur { sigma: 1.0 },
+                Operation::Sharpen { sigma: 1.0 },
+                Operation::Grayscale,
+                Operation::WatermarkText {
+                    text: "TEST".into(),
+                    opacity: 0.5,
+                    gravity: crate::engine::ops::Gravity::Center,
+                    scale: 0.2,
+                    color: [255, 255, 255],
+                },
+            ],
+            auto_orient: false,
+            output_format: OutputFormat::Png,
+            png_quantize: true,
+            ..Default::default()
+        };
+        let ops_out = engine.execute_sync(&png_bytes, &ops_req, None).unwrap();
+        assert_eq!(ops_out.format, ResolvedFormat::Png);
+
+        let bh_req = TransformRequest {
+            output_format: OutputFormat::Blurhash,
+            ..Default::default()
+        };
+        assert_eq!(
+            engine
+                .execute_sync(&png_bytes, &bh_req, None)
+                .unwrap()
+                .format,
+            ResolvedFormat::Blurhash
+        );
+        let th_req = TransformRequest {
+            output_format: OutputFormat::Thumbhash,
+            ..Default::default()
+        };
+        assert_eq!(
+            engine
+                .execute_sync(&png_bytes, &th_req, None)
+                .unwrap()
+                .format,
+            ResolvedFormat::Thumbhash
+        );
     }
 }

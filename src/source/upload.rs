@@ -108,5 +108,14 @@ mod tests {
             extract_upload_bytes(&mp_headers, Bytes::from_static(no_image_mp), 1024).await,
             Err(AppError::BadRequest(_))
         ));
+
+        let valid_mp = b"--BOUND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--BOUND--\r\n";
+        assert_eq!(
+            extract_upload_bytes(&mp_headers, Bytes::from_static(valid_mp), 1024)
+                .await
+                .unwrap()
+                .as_ref(),
+            b"PNGDATA"
+        );
     }
 }
