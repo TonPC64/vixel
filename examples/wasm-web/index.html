@@ -215,13 +215,16 @@
               <h3>Output encoding</h3>
               <label for="format">Output format</label>
               <select id="format" name="format">
-                <option value="webp-lossy" selected>WebP (lossy)</option>
-                <option value="webp">WebP (lossless)</option>
+                <option value="webp-lossy" selected>WebP (lossy — best for photos)</option>
+                <option value="webp">WebP (lossless — best for graphics/PNG)</option>
                 <option value="jpeg">JPEG (4:2:0 / 4:4:4 SIMD)</option>
-                <option value="png">PNG</option>
+                <option value="png">PNG (lossless)</option>
                 <option value="gif">GIF</option>
                 <option value="tiff">TIFF</option>
               </select>
+              <p id="format-note" class="control-note" hidden>
+                Lossless output preserves every decoded pixel, so converting a lossy photo (like JPEG) will increase file size.
+              </p>
               <label id="quality-control" class="range-control">
                 <span>Quality: <strong id="quality-val">80</strong></span>
                 <input name="quality" type="range" min="1" max="100" value="80">
