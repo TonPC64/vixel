@@ -62,6 +62,7 @@ impl Modify for SecurityAddon {
         routes_rest::handle_watermark_image,
         routes_rest::handle_convert,
         routes_rest::handle_blurhash,
+        routes_rest::handle_thumbhash,
         routes_rest::handle_pipeline,
         routes_rest::handle_info
     ),
