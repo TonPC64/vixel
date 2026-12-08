@@ -2,6 +2,17 @@
 
 Detailed release history for **`TonPC64/vixel`**, covering pure-Rust codec additions, API changes, memory/throughput improvements, and container releases. For step-by-step release instructions, see the [Publish & Release Guide](https://github.com/TonPC64/vixel/blob/main/docs/release.md).
 
+## v0.8.0 — ThumbHash, Trim/Pad/Extend, Palette PNG & Byte Budgets
+
+**Released:** `v0.8.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.8.0) · [PR #33](https://github.com/TonPC64/vixel/pull/33))
+
+### Highlights in v0.8.0
+- **ThumbHash Placeholders ([#18](https://github.com/TonPC64/vixel/issues/18))**: Added compact aspect-preserving, alpha-aware ThumbHash generation across the engine, CLI (`-f thumbhash`, `img info --thumbhash`), REST (`GET`/`POST /thumbhash`, `/info?thumbhash=true`), proxy (`thumbhash`), and WASM (`thumbhash(input)`).
+- **Border Trim, Pad & Extend ([#19](https://github.com/TonPC64/vixel/issues/19))**: Added `trim` (uniform border stripping with configurable threshold `0..=255`), `pad` / `letterbox` fit mode with `bg` (`RRGGBB` / `RRGGBBAA`) fill, and canvas `extend`.
+- **8-bit Indexed Palette PNG Quantization ([#20](https://github.com/TonPC64/vixel/issues/20))**: Added `png_quantize` (`--png-quantize` in CLI, `png_quantize=true` in REST/WASM) to write `PLTE` + `tRNS` indexed PNGs for major payload savings on UI/graphic assets.
+- **Strict Byte-Budget & Perceptual Auto-Quality ([#21](https://github.com/TonPC64/vixel/issues/21))**: Added `max_bytes` (`--max-bytes`, `mb:<bytes>` in proxy) bounded-quality convergence and `auto_quality` (`0.75..=0.99`) perceptual SSIM targeting.
+- **Code-Derived OpenAPI 3.1 Spec & Interactive UI**: Added `GET /openapi.json`, committed [`docs/openapi.json`](https://github.com/TonPC64/vixel/blob/main/docs/openapi.json) with CI drift detection, and published the [Interactive API Reference](https://tonpc64.github.io/vixel/docs/api.html).
+
 ## v0.7.0 — Next-Gen Decoders & Streaming Formats
 
 **Released:** `v0.7.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.7.0) · [PR #30](https://github.com/TonPC64/vixel/pull/30) · [PR #32](https://github.com/TonPC64/vixel/pull/32))

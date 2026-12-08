@@ -171,16 +171,16 @@ const request = JSON.stringify({
 const output = transform(input, request);
 ```
 
-Supported operation tags are `resize`, `extract`, `rotate`, `fliphorizontal`, `flipvertical`, `grayscale`, `blur`, `sharpen`, `watermarktext`, and `watermarkimage` (with `data:...;base64,...` URI sources). Rotation angles are `"Deg90"`, `"Deg180"`, and `"Deg270"`; fit modes are `contain`, `cover`, `smart`, `exact`, and `scale`; gravity values are lowercase names such as `center`, `northwest`, and `southeast`, or normalized focal points `"fp:0.8:0.2"`. Optional request fields include `lossless` (`false` by default; `true` selects lossless WebP VP8L) and `blurhash_components` (`[4, 3]` when `output_format` is `"blurhash"`).
+Supported operation tags are `resize`, `extract`, `trim`, `extend`, `rotate`, `fliphorizontal`, `flipvertical`, `grayscale`, `blur`, `sharpen`, `watermarktext`, and `watermarkimage` (with `data:...;base64,...` URI sources). Rotation angles are `"Deg90"`, `"Deg180"`, and `"Deg270"`; fit modes are `contain`, `cover`, `pad`, `smart`, `exact`, and `scale`; gravity values are lowercase names such as `center`, `northwest`, and `southeast`, or normalized focal points `"fp:0.8:0.2"`. Optional request fields include `lossless` (`false` by default; `true` selects lossless WebP VP8L), `png_quantize` (`true` for 8-bit indexed `PLTE` + `tRNS` PNG), `max_bytes`, `auto_quality`, and `blurhash_components` (`[4, 3]` when `output_format` is `"blurhash"`). Standalone `thumbhash(input)` and `output_format: "thumbhash"` compute base64 ThumbHash placeholders.
 
 Watermark text uses the built-in 5×7 bitmap font, with uppercase ASCII only. The color is an RGB array and opacity is from `0.05` through `1`.
 
 ## Publish the npm package
 
-For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.7.0`, run the following command.
+For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.8.0`, run the following command.
 
 ```sh
-npm publish ./target/tonpc64-vixel-wasm-0.7.0.tgz --access public
+npm publish ./target/tonpc64-vixel-wasm-0.8.0.tgz --access public
 ```
 
 In the npm package settings, add a GitHub Actions trusted publisher for owner `TonPC64`, repository `vixel`, and workflow `release.yml`. Allow `npm publish` and leave the environment field empty. Subsequent GitHub releases publish the matching version to npm. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
