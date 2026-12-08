@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod negotiate;
+pub mod openapi;
 pub mod routes_proxy;
 pub mod routes_rest;
 pub mod routes_system;
@@ -148,6 +149,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/", get(routes_system::handle_root))
         .route("/health", get(routes_system::handle_health))
         .route("/metrics", get(routes_system::handle_metrics))
+        .route("/openapi.json", get(routes_system::handle_openapi))
         // Signed & unsigned path proxy
         .route(
             "/px/{sig}/{options}/{*target}",

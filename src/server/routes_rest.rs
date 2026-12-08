@@ -20,8 +20,10 @@ use bytes::Bytes;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
+use utoipa::{IntoParams, ToSchema};
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, IntoParams, ToSchema)]
+#[into_params(parameter_in = Query)]
 #[serde(default)]
 pub struct RestParams {
     pub url: Option<String>,
@@ -69,7 +71,22 @@ struct PipelineStepJson {
 }
 
 macro_rules! action_handler {
-    ($fn_name:ident, $action:expr) => {
+    ($fn_name:ident, $action:expr, $path:literal, $summary:literal) => {
+        #[doc = $summary]
+        #[utoipa::path(
+            get,
+            post,
+            path = $path,
+            tag = "Transform",
+            params(RestParams),
+            request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "Optional raw image bytes or multipart/form-data upload (POST)"),
+            responses(
+                (status = 200, description = "Processed image binary or BlurHash string"),
+                (status = 304, description = "Not modified (ETag matched)"),
+                (status = 400, description = "Invalid parameters or image input"),
+                (status = 401, description = "Missing or invalid API key")
+            )
+        )]
         pub async fn $fn_name(
             State(state): State<Arc<AppState>>,
             method: Method,
@@ -82,26 +99,120 @@ macro_rules! action_handler {
     };
 }
 
-action_handler!(handle_resize, "resize");
-action_handler!(handle_fit, "fit");
-action_handler!(handle_enlarge, "enlarge");
-action_handler!(handle_crop, "crop");
-action_handler!(handle_smartcrop, "smartcrop");
-action_handler!(handle_extract, "extract");
-action_handler!(handle_thumbnail, "thumbnail");
-action_handler!(handle_rotate, "rotate");
-action_handler!(handle_autorotate, "autorotate");
-action_handler!(handle_flip, "flip");
-action_handler!(handle_flop, "flop");
-action_handler!(handle_blur, "blur");
-action_handler!(handle_sharpen, "sharpen");
-action_handler!(handle_grayscale, "grayscale");
-action_handler!(handle_watermark, "watermark");
-action_handler!(handle_watermark_image, "watermarkimage");
-action_handler!(handle_convert, "convert");
-action_handler!(handle_blurhash, "blurhash");
-action_handler!(handle_pipeline, "pipeline");
+action_handler!(
+    handle_resize,
+    "resize",
+    "/resize",
+    "Resize an image to target dimensions"
+);
+action_handler!(
+    handle_fit,
+    "fit",
+    "/fit",
+    "Fit an image within width/height bounds preserving aspect ratio"
+);
+action_handler!(
+    handle_enlarge,
+    "enlarge",
+    "/enlarge",
+    "Resize an image allowing upscaling"
+);
+action_handler!(
+    handle_crop,
+    "crop",
+    "/crop",
+    "Crop an image using dimensions and gravity"
+);
+action_handler!(
+    handle_smartcrop,
+    "smartcrop",
+    "/smartcrop",
+    "Entropy-guided smart crop"
+);
+action_handler!(
+    handle_extract,
+    "extract",
+    "/extract",
+    "Extract a rectangular region by coordinates"
+);
+action_handler!(
+    handle_thumbnail,
+    "thumbnail",
+    "/thumbnail",
+    "Generate a square or bounded thumbnail"
+);
+action_handler!(
+    handle_rotate,
+    "rotate",
+    "/rotate",
+    "Rotate an image by 90, 180, or 270 degrees"
+);
+action_handler!(
+    handle_autorotate,
+    "autorotate",
+    "/autorotate",
+    "Auto-orient an image using EXIF orientation"
+);
+action_handler!(handle_flip, "flip", "/flip", "Flip an image vertically");
+action_handler!(handle_flop, "flop", "/flop", "Flop an image horizontally");
+action_handler!(handle_blur, "blur", "/blur", "Apply Gaussian blur");
+action_handler!(
+    handle_sharpen,
+    "sharpen",
+    "/sharpen",
+    "Apply sharpening filter"
+);
+action_handler!(
+    handle_grayscale,
+    "grayscale",
+    "/grayscale",
+    "Convert an image to grayscale"
+);
+action_handler!(
+    handle_watermark,
+    "watermark",
+    "/watermark",
+    "Overlay a text watermark"
+);
+action_handler!(
+    handle_watermark_image,
+    "watermarkimage",
+    "/watermarkimage",
+    "Overlay an image watermark"
+);
+action_handler!(
+    handle_convert,
+    "convert",
+    "/convert",
+    "Convert an image to another format"
+);
+action_handler!(
+    handle_blurhash,
+    "blurhash",
+    "/blurhash",
+    "Compute a BlurHash placeholder string"
+);
+action_handler!(
+    handle_pipeline,
+    "pipeline",
+    "/pipeline",
+    "Execute a JSON-encoded multi-step transform pipeline"
+);
 
+/// Inspect image metadata (dimensions, format, color space, alpha, orientation, optional BlurHash)
+#[utoipa::path(
+    get,
+    post,
+    path = "/info",
+    tag = "Inspection",
+    params(RestParams),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "Optional raw image bytes or multipart/form-data upload (POST)"),
+    responses(
+        (status = 200, description = "Image metadata JSON", body = InfoResponse),
+        (status = 400, description = "Invalid image input or source"),
+        (status = 401, description = "Missing or invalid API key")
+    )
+)]
 pub async fn handle_info(
     State(state): State<Arc<AppState>>,
     method: Method,

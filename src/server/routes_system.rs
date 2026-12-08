@@ -8,8 +8,9 @@ use axum::{
 };
 use serde::Serialize;
 use std::sync::Arc;
+use utoipa::ToSchema;
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub struct BannerResponse {
     pub service: &'static str,
     pub version: &'static str,
@@ -18,7 +19,7 @@ pub struct BannerResponse {
     pub rest_routes: &'static [&'static str],
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub struct HealthResponse {
     pub status: &'static str,
     pub version: &'static str,
@@ -37,6 +38,15 @@ pub struct HealthResponse {
     pub simd_features: Vec<&'static str>,
 }
 
+/// Service banner and available route listing
+#[utoipa::path(
+    get,
+    path = "/",
+    tag = "System",
+    responses(
+        (status = 200, description = "Service banner and route index", body = BannerResponse)
+    )
+)]
 pub async fn handle_root() -> Json<BannerResponse> {
     Json(BannerResponse {
         service: "vixel",
@@ -68,6 +78,15 @@ pub async fn handle_root() -> Json<BannerResponse> {
     })
 }
 
+/// Runtime health, memory budget, and cache metrics
+#[utoipa::path(
+    get,
+    path = "/health",
+    tag = "System",
+    responses(
+        (status = 200, description = "Server health and runtime telemetry", body = HealthResponse)
+    )
+)]
 pub async fn handle_health(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
     let (hits_l1, hits_l2, misses, l1_used) = state.cache.stats();
     Json(HealthResponse {
@@ -89,6 +108,16 @@ pub async fn handle_health(State(state): State<Arc<AppState>>) -> Json<HealthRes
     })
 }
 
+/// Prometheus text metrics exposition endpoint
+#[utoipa::path(
+    get,
+    path = "/metrics",
+    tag = "System",
+    responses(
+        (status = 200, description = "Prometheus metrics in text exposition format", content_type = "text/plain"),
+        (status = 503, description = "Metrics recorder disabled")
+    )
+)]
 pub async fn handle_metrics(State(state): State<Arc<AppState>>) -> Response {
     match state.prom_handle.as_ref() {
         Some(h) => (
@@ -102,4 +131,17 @@ pub async fn handle_metrics(State(state): State<Arc<AppState>>) -> Response {
             .into_response(),
         None => (StatusCode::SERVICE_UNAVAILABLE, "metrics recorder disabled").into_response(),
     }
+}
+
+/// Generated OpenAPI 3.1 specification
+#[utoipa::path(
+    get,
+    path = "/openapi.json",
+    tag = "System",
+    responses(
+        (status = 200, description = "OpenAPI 3.1 specification JSON")
+    )
+)]
+pub async fn handle_openapi() -> Json<utoipa::openapi::OpenApi> {
+    Json(crate::server::openapi::openapi_spec())
 }
