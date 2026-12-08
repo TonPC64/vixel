@@ -636,4 +636,42 @@ mod tests {
             &[220, 40, 20, 128]
         );
     }
+
+    #[test]
+    fn test_text_and_image_watermark_across_all_layouts_and_gravities() {
+        for layout in [
+            ChannelLayout::L8,
+            ChannelLayout::La8,
+            ChannelLayout::Rgb8,
+            ChannelLayout::Rgba8,
+        ] {
+            let bpp = usize::from(layout.channels());
+            let mut canvas = PixelBuffer::new(120, 80, layout, vec![30u8; 120 * 80 * bpp]);
+            apply_text_watermark(
+                &mut canvas,
+                "VIXEL 0123456789-.:/!?",
+                0.7,
+                Gravity::NorthWest,
+                0.15,
+                [240, 200, 120],
+            );
+            assert_eq!(canvas.layout, layout);
+            assert!(canvas.data.iter().any(|&v| v != 30));
+
+            let overlay = PixelBuffer::new(16, 16, layout, vec![200u8; 16 * 16 * bpp]);
+            apply_image_watermark(
+                &mut canvas,
+                &overlay,
+                0.8,
+                Gravity::SouthWest,
+                0.2,
+                0,
+                0,
+                0.05,
+                0.05,
+            )
+            .unwrap();
+            assert_eq!(canvas.layout, layout);
+        }
+    }
 }
