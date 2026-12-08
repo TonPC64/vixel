@@ -49,6 +49,8 @@ for (const [mode, label] of Object.entries(guides)) {
     <style>
       body.api-page { overflow-x: clip; }
       .api-shell {
+        width: calc(100% - 40px);
+        max-width: 1440px;
         margin: 18px auto 40px;
         border: 1px solid var(--glass-edge);
         border-radius: var(--radius-lg);
@@ -93,6 +95,9 @@ for (const [mode, label] of Object.entries(guides)) {
         border-color: var(--blue);
       }
       #scalar-root {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
         min-height: 75vh;
         --scalar-header-height: 88px;
         --scalar-color-accent: #2f4bff;
@@ -104,11 +109,23 @@ for (const [mode, label] of Object.entries(guides)) {
       #scalar-root .sidebar {
         background: rgba(247, 249, 255, 0.65);
       }
-      @media (max-width: 720px) {
+      @media (max-width: 860px) {
         .api-shell {
-          width: calc(100% - 20px);
+          width: calc(100% - 24px);
           border-radius: var(--radius-md);
-          margin-top: 12px;
+          margin-top: 14px;
+        }
+      }
+      @media (max-width: 540px) {
+        .api-shell {
+          width: calc(100% - 16px);
+          margin: 10px auto 24px;
+        }
+        .api-toolbar {
+          padding: 0.75rem 1rem;
+        }
+        #scalar-root {
+          --scalar-header-height: 0px;
         }
       }
     </style>
