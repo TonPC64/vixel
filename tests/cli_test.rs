@@ -116,6 +116,43 @@ fn test_vixel_cli_img_info_and_process_end_to_end() {
     assert!(proc_th.status.success());
     assert!(!std::fs::read_to_string(&out_th).unwrap().is_empty());
 
+    // 4b. `vixel process` hidden alias + --watermark-image + --blurhash-components + --auto-quality
+    let out_bh = dir.path().join("out.bh");
+    let proc_bh = Command::new(vixel_bin)
+        .arg("process")
+        .arg(&input_path)
+        .args([
+            "-o",
+            out_bh.to_str().unwrap(),
+            "-f",
+            "blurhash",
+            "--blurhash-components",
+            "5x4",
+        ])
+        .output()
+        .unwrap();
+    assert!(proc_bh.status.success());
+
+    let out_wm = dir.path().join("out_wm.webp");
+    let proc_wm = Command::new(vixel_bin)
+        .args(["img", "process"])
+        .arg(&input_path)
+        .arg("-o")
+        .arg(&out_wm)
+        .arg("--watermark-image")
+        .arg(&input_path)
+        .args([
+            "--auto-quality",
+            "0.90",
+            "--fit",
+            "contain",
+            "--gravity",
+            "southeast",
+        ])
+        .output()
+        .unwrap();
+    assert!(proc_wm.status.success());
+
     // 5. Missing input file fails cleanly
     let bad = Command::new(vixel_bin)
         .args(["img", "info"])
@@ -149,4 +186,67 @@ fn test_vixel_server_cli_doctor_and_sign() {
     assert!(sign.status.success());
     let signed_path = String::from_utf8_lossy(&sign.stdout);
     assert!(signed_path.trim().starts_with("/px/"));
+
+    // Start `vixel-server serve` on ephemeral port 0 and shut it down cleanly with SIGTERM
+    #[cfg(unix)]
+    {
+        let mut child = Command::new(server_bin)
+            .args([
+                "serve",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "0",
+                "--workers",
+                "1",
+            ])
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let pid = child.id().to_string();
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let status = child.wait().unwrap();
+        assert!(status.success(), "server did not exit cleanly on SIGTERM");
+    }
+
+    // `vixel-server bench` against an ephemeral local TCP listener
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_flag = stop.clone();
+    listener.set_nonblocking(true).unwrap();
+    let srv = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        while !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut b = [0u8; 512];
+                let _ = s.read(&mut b);
+                let _ = s.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                );
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    });
+    let bench = Command::new(server_bin)
+        .args([
+            "bench",
+            "--url",
+            &format!("http://{addr}/ok"),
+            "--concurrency",
+            "1",
+            "--duration",
+            "1",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = srv.join();
+    assert!(
+        bench.status.success(),
+        "bench failed: {}",
+        String::from_utf8_lossy(&bench.stderr)
+    );
 }

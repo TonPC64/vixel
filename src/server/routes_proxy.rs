@@ -640,6 +640,26 @@ mod tests {
         let sq = parse_proxy_options("128,tiff", &presets).unwrap();
         assert_eq!(sq.output_format, OutputFormat::Tiff);
 
+        let mut wm_presets = HashMap::new();
+        wm_presets.insert(
+            "badge".into(),
+            WatermarkPreset {
+                image: Some("fs:///b.png".into()),
+                position: "center".into(),
+                opacity: 0.5,
+                scale: 0.2,
+                ..Default::default()
+            },
+        );
+        wm_presets.insert("empty".into(), WatermarkPreset::default());
+        let aq_pq = parse_proxy_options(
+            "enlarge,pq,raw,aq:0.92,wm:badge:0.7:top:5:5:0.3",
+            &wm_presets,
+        )
+        .unwrap();
+        assert!(aq_pq.png_quantize);
+        assert_eq!(aq_pq.auto_quality, Some(0.92));
+
         for bad in [
             "q0",
             "q101",
@@ -649,9 +669,22 @@ mod tests {
             "mb:notanumber",
             "bg:zzz",
             "wm:missing_preset",
+            "fp:bad",
+            "fp:a:b",
+            "blurhash:bad",
+            "blurhash:axb",
+            "aq:abc",
+            "r45",
+            "wm:empty",
+            "wm:badge:bad",
+            "wm:badge:2.0",
+            "wm:badge:0.5:center:bad",
+            "wm:badge:0.5:center:0:bad",
+            "wm:badge:0.5:center:0:0:bad",
+            "wm:badge:0.5:center:0:0:9.0",
         ] {
             assert!(
-                parse_proxy_options(bad, &presets).is_err(),
+                parse_proxy_options(bad, &wm_presets).is_err(),
                 "expected error for '{bad}'"
             );
         }

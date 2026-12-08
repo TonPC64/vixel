@@ -188,5 +188,65 @@ mod tests {
             SourceRef::LocalFile(p) => assert_eq!(p, "2026/banner.webp"),
             other => panic!("unexpected variant: {other:?}"),
         }
+
+        // http:/ slash normalization, canonical_id, and error branches
+        assert!(matches!(
+            resolver.parse_proxy_target("http:/example.com/a.jpg"),
+            Ok(SourceRef::RemoteUrl(ref u)) if u == "http://example.com/a.jpg"
+        ));
+        assert!(resolver.parse_proxy_target("").is_err());
+        assert!(resolver.parse_proxy_target("s3://bucket-only").is_err());
+        assert!(resolver.parse_proxy_target("ftp://example.com/a").is_err());
+
+        let inline = SourceRef::from_inline(Bytes::from_static(b"abc"));
+        assert!(inline.canonical_id().starts_with("body:"));
+        assert_eq!(
+            SourceRef::S3 {
+                bucket: None,
+                key: "/k.png".into()
+            }
+            .canonical_id(),
+            "s3:_default/k.png"
+        );
+        assert_eq!(
+            SourceRef::LocalFile("/a/b.png".into()).canonical_id(),
+            "fs:a/b.png"
+        );
+        assert_eq!(resolver.max_src_bytes(), cfg.max_src_bytes);
+    }
+
+    #[tokio::test]
+    async fn test_source_resolver_fetch_disabled_and_fs_inline() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pic.bin"), b"HELLO").unwrap();
+
+        let mut cfg = AppConfig::auto_tuned(&SystemResources::detect());
+        let no_fs = SourceResolver::new(&cfg).unwrap();
+        assert!(matches!(
+            no_fs.fetch(&SourceRef::LocalFile("pic.bin".into())).await,
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(matches!(
+            no_fs
+                .fetch(&SourceRef::S3 {
+                    bucket: None,
+                    key: "k".into()
+                })
+                .await,
+            Err(AppError::Forbidden(_))
+        ));
+        let inline = SourceRef::from_inline(Bytes::from_static(b"INLINE"));
+        assert_eq!(no_fs.fetch(&inline).await.unwrap().as_ref(), b"INLINE");
+
+        cfg.fs_root = Some(dir.path().to_path_buf());
+        let with_fs = SourceResolver::new(&cfg).unwrap();
+        assert_eq!(
+            with_fs
+                .fetch(&SourceRef::LocalFile("pic.bin".into()))
+                .await
+                .unwrap()
+                .as_ref(),
+            b"HELLO"
+        );
     }
 }

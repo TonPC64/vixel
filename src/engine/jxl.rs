@@ -138,5 +138,45 @@ mod tests {
             let bomb = sniff_header(tiny_jxl_codestream, 0, 0);
             assert!(matches!(bomb, Err(AppError::ImageBomb(_))));
         }
+
+        // Valid 1x1 bare JXL codestream decodes or errors cleanly when truncated
+        assert!(decode_jxl(&[0xFF, 0x0A, 0x00], 1024 * 1024).is_err());
+        assert!(decode_jxl(b"not-jxl", 1024 * 1024).is_err());
+    }
+
+    #[test]
+    fn jxl_decodes_rgb_and_grayscale_and_checks_budget() {
+        const RGB_JXL: &[u8] = &[
+            255, 10, 8, 16, 16, 80, 92, 8, 8, 0, 1, 0, 60, 0, 75, 24, 139, 21, 194, 65, 25, 94, 32,
+            0, 128, 8, 32, 8, 6,
+        ];
+        const GRAY_JXL: &[u8] = &[
+            255, 10, 8, 16, 16, 20, 23, 2, 8, 0, 1, 0, 48, 0, 75, 24, 139, 21, 194, 65, 21, 14,
+            202, 136, 14, 0,
+        ];
+
+        let rgb_hdr = sniff_jxl_header(RGB_JXL).unwrap();
+        assert_eq!((rgb_hdr.width, rgb_hdr.height, rgb_hdr.channels), (2, 2, 3));
+        assert!(!rgb_hdr.has_alpha);
+        assert_eq!(rgb_hdr.space, "srgb");
+
+        let rgb_buf = decode_jxl(RGB_JXL, 1024 * 1024).unwrap();
+        assert_eq!((rgb_buf.width, rgb_buf.height), (2, 2));
+        assert_eq!(rgb_buf.layout, ChannelLayout::Rgb8);
+
+        let gray_hdr = sniff_jxl_header(GRAY_JXL).unwrap();
+        assert_eq!(
+            (gray_hdr.width, gray_hdr.height, gray_hdr.channels),
+            (2, 2, 1)
+        );
+        assert_eq!(gray_hdr.space, "b-w");
+
+        let gray_buf = decode_jxl(GRAY_JXL, 1024 * 1024).unwrap();
+        assert_eq!((gray_buf.width, gray_buf.height), (2, 2));
+        assert_eq!(gray_buf.layout, ChannelLayout::L8);
+
+        // Tight pixel memory budget rejects oversized decode
+        let bomb = decode_jxl(RGB_JXL, 4);
+        assert!(bomb.is_err());
     }
 }

@@ -848,5 +848,223 @@ mod tests {
         };
         let aq_out = engine.execute_sync(&png_bytes, &aq_req, None).unwrap();
         assert!(!aq_out.bytes.is_empty());
+
+        // Exercise WatermarkImage (data URI), Extend, and WebP max_bytes convergence
+        let mut badge_png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            8,
+            8,
+            image::Rgba([200, 100, 50, 200]),
+        ))
+        .write_to(
+            &mut std::io::Cursor::new(&mut badge_png),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+        use base64::Engine as _;
+        let badge_uri = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&badge_png)
+        );
+        let complex_req = TransformRequest {
+            ops: vec![
+                Operation::AutoRotate,
+                Operation::Extend {
+                    width: 140,
+                    height: 140,
+                    gravity: crate::engine::ops::Gravity::Center,
+                    background: [10, 20, 30, 255],
+                },
+                Operation::WatermarkImage {
+                    source: badge_uri,
+                    opacity: 0.7,
+                    gravity: crate::engine::ops::Gravity::SouthEast,
+                    scale: 0.2,
+                    x_offset: 4,
+                    y_offset: 4,
+                    x_offset_pct: 0.0,
+                    y_offset_pct: 0.0,
+                },
+            ],
+            output_format: OutputFormat::Webp,
+            max_bytes: Some(12000),
+            ..Default::default()
+        };
+        let complex_out = engine.execute_sync(&png_bytes, &complex_req, None).unwrap();
+        assert_eq!(complex_out.format, ResolvedFormat::Webp);
+        assert!(!complex_out.bytes.is_empty());
+
+        // Exercise remaining pipeline ops (Extract, Trim, Rotate, Flips, Blur, Sharpen, Grayscale, WatermarkText)
+        let _ = engine.available_workers();
+        assert_eq!(engine.active_memory_budget_used_bytes(), 0);
+        assert_eq!(
+            ImageEngine::resolve_output_format(
+                OutputFormat::Auto,
+                Some(ResolvedFormat::Avif),
+                ResolvedFormat::Jpeg,
+            ),
+            ResolvedFormat::Avif
+        );
+        let ops_req = TransformRequest {
+            ops: vec![
+                Operation::AutoRotate,
+                Operation::Extract {
+                    left: 8,
+                    top: 8,
+                    width: 64,
+                    height: 64,
+                },
+                Operation::Trim {
+                    threshold: 5,
+                    color: None,
+                },
+                Operation::Rotate {
+                    angle: crate::engine::ops::Rotation::Deg90,
+                },
+                Operation::FlipHorizontal,
+                Operation::FlipVertical,
+                Operation::Blur { sigma: 1.0 },
+                Operation::Sharpen { sigma: 1.0 },
+                Operation::Grayscale,
+                Operation::WatermarkText {
+                    text: "TEST".into(),
+                    opacity: 0.5,
+                    gravity: crate::engine::ops::Gravity::Center,
+                    scale: 0.2,
+                    color: [255, 255, 255],
+                },
+            ],
+            auto_orient: false,
+            output_format: OutputFormat::Png,
+            png_quantize: true,
+            ..Default::default()
+        };
+        let ops_out = engine.execute_sync(&png_bytes, &ops_req, None).unwrap();
+        assert_eq!(ops_out.format, ResolvedFormat::Png);
+
+        let bh_req = TransformRequest {
+            output_format: OutputFormat::Blurhash,
+            ..Default::default()
+        };
+        assert_eq!(
+            engine
+                .execute_sync(&png_bytes, &bh_req, None)
+                .unwrap()
+                .format,
+            ResolvedFormat::Blurhash
+        );
+        let th_req = TransformRequest {
+            output_format: OutputFormat::Thumbhash,
+            ..Default::default()
+        };
+        assert_eq!(
+            engine
+                .execute_sync(&png_bytes, &th_req, None)
+                .unwrap()
+                .format,
+            ResolvedFormat::Thumbhash
+        );
+    }
+
+    #[tokio::test]
+    async fn engine_async_execute_handles_svg_and_raster() {
+        let sys = SystemResources::detect();
+        let cfg = AppConfig::auto_tuned(&sys);
+        let engine = ImageEngine::new(&cfg);
+        let svg = Bytes::from_static(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="blue"/></svg>"#,
+        );
+        let req = TransformRequest {
+            ops: vec![Operation::Resize {
+                width: Some(10),
+                height: Some(10),
+                scale: None,
+                fit: crate::engine::ops::FitMode::Contain,
+                gravity: crate::engine::ops::Gravity::Center,
+                enlarge: false,
+            }],
+            output_format: OutputFormat::Png,
+            ..Default::default()
+        };
+        let out = engine.execute(svg, req, None).await.unwrap();
+        assert_eq!(
+            (out.width, out.height, out.format),
+            (10, 10, ResolvedFormat::Png)
+        );
+
+        // Async animated GIF execution through ImageEngine::execute
+        let mut gif_bytes = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut gif_bytes, 12, 12, &[]).unwrap();
+            for _ in 0..2 {
+                let mut px = vec![120u8; 12 * 12 * 4];
+                let mut f = gif::Frame::from_rgba_speed(12, 12, &mut px, 10);
+                f.delay = 5;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        let anim_req = TransformRequest {
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        let anim_out = engine
+            .execute(Bytes::from(gif_bytes), anim_req, None)
+            .await
+            .unwrap();
+        assert_eq!(anim_out.format, ResolvedFormat::Gif);
+
+        // WebP auto_quality + quantized PNG max_bytes + strip_metadata=false
+        let mut raw_png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(64, 64, |x, y| {
+            image::Rgb([(x * 4) as u8, (y * 4) as u8, ((x + y) * 2) as u8])
+        }))
+        .write_to(
+            &mut std::io::Cursor::new(&mut raw_png),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        let webp_aq = TransformRequest {
+            output_format: OutputFormat::Webp,
+            quality: Some(90),
+            auto_quality: Some(0.90),
+            strip_metadata: false,
+            ..Default::default()
+        };
+        assert!(
+            !engine
+                .execute_sync(&raw_png, &webp_aq, None)
+                .unwrap()
+                .bytes
+                .is_empty()
+        );
+
+        let png_mb = TransformRequest {
+            output_format: OutputFormat::Png,
+            png_quantize: true,
+            max_bytes: Some(4096),
+            ..Default::default()
+        };
+        assert!(
+            engine
+                .execute_sync(&raw_png, &png_mb, None)
+                .unwrap()
+                .bytes
+                .len()
+                <= 4096
+        );
+
+        let avif_mb = TransformRequest {
+            output_format: OutputFormat::Avif,
+            max_bytes: Some(8192),
+            ..Default::default()
+        };
+        assert!(
+            !engine
+                .execute_sync(&raw_png, &avif_mb, None)
+                .unwrap()
+                .bytes
+                .is_empty()
+        );
     }
 }

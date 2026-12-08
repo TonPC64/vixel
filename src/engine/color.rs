@@ -721,5 +721,158 @@ mod tests {
         let mut short = vec![0u8; 4];
         reset_tiff_orientation_to_normal(&mut short);
         assert_eq!(classify_icc_slice(&[0u8; 8]), None);
+
+        // PNG with iCCP + eXIf chunks -> inspect_color_and_metadata + prepare_preserved_metadata
+        let p3_icc = ColorProfile::new_display_p3().encode().unwrap();
+        let mut png_bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_bytes, 4, 4);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[180u8; 4 * 4 * 4]).unwrap();
+        }
+        // Inject iCCP chunk right after IHDR (byte 33) so it precedes IDAT
+        let mut iccp_data = b"p3\0\0".to_vec();
+        {
+            use flate2::write::ZlibEncoder;
+            use std::io::Write;
+            let mut z = ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+            z.write_all(&p3_icc).unwrap();
+            iccp_data.extend_from_slice(&z.finish().unwrap());
+        }
+        let insert_pos = 33;
+        let mut with_iccp = png_bytes[..insert_pos].to_vec();
+        with_iccp.extend_from_slice(&(iccp_data.len() as u32).to_be_bytes());
+        with_iccp.extend_from_slice(b"iCCP");
+        with_iccp.extend_from_slice(&iccp_data);
+        let hasher = crc32_chunk(b"iCCP", &iccp_data);
+        with_iccp.extend_from_slice(&hasher.to_be_bytes());
+        with_iccp.extend_from_slice(&png_bytes[insert_pos..]);
+
+        let info =
+            inspect_color_and_metadata(&with_iccp, crate::engine::ops::ResolvedFormat::Png, true);
+        assert_eq!(info.space, "p3");
+        let preserved = prepare_preserved_metadata(&info, true, true);
+        assert!(preserved.icc_profile.is_some() || canonical_srgb_icc_bytes().is_some());
+
+        // Rgba8 Display P3 pixel conversion keeps alpha intact
+        let mut rgba_p3 = PixelBuffer::new(1, 1, ChannelLayout::Rgba8, vec![230, 55, 45, 128]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut rgba_p3,
+            Some(&p3_icc),
+            None
+        ));
+        assert_eq!(rgba_p3.data[3], 128);
+    }
+
+    #[test]
+    fn jpeg_app_segments_cicp_and_gray_icc_conversion() {
+        // Synthetic JPEG with APP2 ICC_PROFILE (Display P3) + APP1 Exif\0\0
+        let p3_icc = ColorProfile::new_display_p3().encode().unwrap();
+        let mut jpeg = vec![0xFF, 0xD8];
+        let mut app2 = b"ICC_PROFILE\0\x01\x01".to_vec();
+        app2.extend_from_slice(&p3_icc);
+        jpeg.extend_from_slice(&[0xFF, 0xE2]);
+        jpeg.extend_from_slice(&((app2.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(&app2);
+
+        let app1 = b"Exif\0\0II*\x00\x08\x00\x00\x00\x00\x00\x00\x00";
+        jpeg.extend_from_slice(&[0xFF, 0xE1]);
+        jpeg.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(app1);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9]);
+
+        let info =
+            inspect_color_and_metadata(&jpeg, crate::engine::ops::ResolvedFormat::Jpeg, true);
+        assert_eq!(info.space, "p3");
+        assert!(info.icc_profile.is_some());
+        assert!(info.exif.is_some());
+
+        // CICP classification & pixel conversion
+        let p3_cicp = CicpProfile {
+            color_primaries: CicpColorPrimaries::Smpte432,
+            transfer_characteristics: TransferCharacteristics::Srgb,
+            matrix_coefficients: MatrixCoefficients::Identity,
+            full_range: true,
+        };
+        assert_eq!(classify_cicp(&p3_cicp), "p3");
+        let rec2020_cicp = CicpProfile {
+            color_primaries: CicpColorPrimaries::Bt2020,
+            transfer_characteristics: TransferCharacteristics::Bt202010bit,
+            matrix_coefficients: MatrixCoefficients::Bt2020Ncl,
+            full_range: false,
+        };
+        assert_eq!(classify_cicp(&rec2020_cicp), "rec2020");
+
+        let mut cicp_buf = PixelBuffer::new(1, 1, ChannelLayout::Rgb8, vec![220, 60, 40]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut cicp_buf,
+            None,
+            Some(p3_cicp)
+        ));
+
+        // Grayscale ICC profile -> L8 and La8 conversion
+        let mut gray_prof = ColorProfile::default();
+        gray_prof.color_space = DataColorSpace::Gray;
+        gray_prof.pcs = DataColorSpace::Xyz;
+        gray_prof.gray_trc = Some(ToneReprCurve::Parametric(vec![1.0]));
+        let gray_icc = gray_prof.encode().unwrap();
+        let mut l8 = PixelBuffer::new(1, 1, ChannelLayout::L8, vec![128]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut l8,
+            Some(&gray_icc),
+            None
+        ));
+        let mut la8 = PixelBuffer::new(1, 1, ChannelLayout::La8, vec![128, 200]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut la8,
+            Some(&gray_icc),
+            None
+        ));
+        assert_eq!(la8.data[1], 200);
+
+        // Classify BT.2020, ProPhoto, and LUT-based sRGB profiles
+        let mut bt2020 = ColorProfile::new_srgb();
+        bt2020.cicp = None;
+        bt2020.update_rgb_colorimetry(moxcms::WHITE_POINT_D65, ColorPrimaries::BT_2020);
+        assert_eq!(classify_profile(&bt2020), "rec2020");
+
+        let mut prophoto = ColorProfile::new_srgb();
+        prophoto.cicp = None;
+        prophoto.update_rgb_colorimetry(moxcms::WHITE_POINT_D50, ColorPrimaries::PRO_PHOTO_RGB);
+        assert_eq!(classify_profile(&prophoto), "prophoto");
+
+        assert!(trc_is_srgb_like(Some(&ToneReprCurve::Lut(vec![563]))));
+        let mut lut256 = vec![0u16; 256];
+        lut256[128] = 14027;
+        assert!(trc_is_srgb_like(Some(&ToneReprCurve::Lut(lut256))));
+        assert!(!trc_is_srgb_like(None));
+
+        let heif_bytes = include_bytes!("../../tests/fixtures/rotated-grid.heic");
+        let heif_info = inspect_heif_color_and_metadata(heif_bytes, true);
+        assert!(!heif_info.space.is_empty());
+
+        for fmt in [
+            crate::engine::ops::ResolvedFormat::Webp,
+            crate::engine::ops::ResolvedFormat::Gif,
+            crate::engine::ops::ResolvedFormat::Tiff,
+            crate::engine::ops::ResolvedFormat::Avif,
+        ] {
+            assert_eq!(inspect_color_and_metadata(&[], fmt, false).space, "srgb");
+        }
+    }
+
+    fn crc32_chunk(tag: &[u8; 4], data: &[u8]) -> u32 {
+        // Simple IEEE CRC32 for synthetic PNG chunk construction in tests
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in tag.iter().chain(data.iter()) {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            }
+        }
+        !crc
     }
 }

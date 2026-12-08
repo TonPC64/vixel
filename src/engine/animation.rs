@@ -851,5 +851,200 @@ mod tests {
             .unwrap();
         assert_eq!(out_gif.format, ResolvedFormat::Gif);
         assert_eq!(engine.inspect(&out_gif.bytes).unwrap().frame_count, 3);
+
+        // Animated GIF with Background disposal + Extend + FlipVertical + WatermarkText
+        let mut bg_gif = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut bg_gif, 24, 16, &[]).unwrap();
+            enc.set_repeat(gif::Repeat::Infinite).unwrap();
+            for i in 0..3u8 {
+                let mut px = vec![0u8; 24 * 16 * 4];
+                for p in px.as_chunks_mut::<4>().0 {
+                    p.copy_from_slice(&[30 * (i + 1), 80, 180, 255]);
+                }
+                let mut frame = gif::Frame::from_rgba_speed(24, 16, &mut px, 10);
+                frame.dispose = if i % 2 == 0 {
+                    gif::DisposalMethod::Background
+                } else {
+                    gif::DisposalMethod::Previous
+                };
+                frame.delay = 5;
+                enc.write_frame(&frame).unwrap();
+            }
+        }
+        let req_bg = TransformRequest {
+            ops: vec![
+                Operation::Resize {
+                    width: Some(12),
+                    height: Some(12),
+                    scale: None,
+                    fit: FitMode::Cover,
+                    gravity: Gravity::Center,
+                    enlarge: false,
+                },
+                Operation::FlipVertical,
+                Operation::WatermarkText {
+                    text: "GIF".into(),
+                    opacity: 0.6,
+                    gravity: Gravity::SouthEast,
+                    scale: 0.3,
+                    color: [255, 255, 255],
+                },
+            ],
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        let out_bg = engine.execute_sync(&bg_gif, &req_bg, None).unwrap();
+        assert_eq!(out_bg.format, ResolvedFormat::Gif);
+
+        // Animated GIF -> Animated WebP -> Animated WebP with Extract, Trim, FlipHorizontal, Sharpen, WatermarkImage
+        let webp_req = TransformRequest {
+            ops: vec![Operation::Resize {
+                width: Some(16),
+                height: Some(12),
+                scale: None,
+                fit: FitMode::Contain,
+                gravity: Gravity::Center,
+                enlarge: false,
+            }],
+            output_format: OutputFormat::Webp,
+            ..Default::default()
+        };
+        let anim_webp = engine.execute_sync(&bg_gif, &webp_req, None).unwrap();
+        assert_eq!(anim_webp.format, ResolvedFormat::Webp);
+
+        let mut badge_png = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut badge_png, 4, 4);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[255u8; 4 * 4 * 4]).unwrap();
+        }
+        use base64::Engine as _;
+        let badge_uri = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&badge_png)
+        );
+        let webp_ops_req = TransformRequest {
+            ops: vec![
+                Operation::Resize {
+                    width: Some(12),
+                    height: Some(12),
+                    scale: None,
+                    fit: FitMode::Pad,
+                    gravity: Gravity::Center,
+                    enlarge: false,
+                },
+                Operation::FlipHorizontal,
+                Operation::Sharpen { sigma: 1.0 },
+                Operation::WatermarkImage {
+                    source: badge_uri,
+                    opacity: 0.5,
+                    gravity: Gravity::SouthEast,
+                    scale: 0.25,
+                    x_offset: 0,
+                    y_offset: 0,
+                    x_offset_pct: 0.0,
+                    y_offset_pct: 0.0,
+                },
+            ],
+            output_format: OutputFormat::Webp,
+            lossless: true,
+            ..Default::default()
+        };
+        let anim_webp2 = engine
+            .execute_sync(&anim_webp.bytes, &webp_ops_req, None)
+            .unwrap();
+        assert_eq!(anim_webp2.format, ResolvedFormat::Webp);
+
+        // resolve_animated_output_format branches + GIF frame with Keep disposal & left/top offset + Extract/Trim
+        assert_eq!(
+            resolve_animated_output_format(
+                OutputFormat::Auto,
+                Some(ResolvedFormat::Webp),
+                ResolvedFormat::Gif
+            ),
+            ResolvedFormat::Webp
+        );
+        assert_eq!(
+            resolve_animated_output_format(OutputFormat::Png, None, ResolvedFormat::Gif),
+            ResolvedFormat::Png
+        );
+
+        let mut offset_gif = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut offset_gif, 20, 20, &[]).unwrap();
+            for i in 0..2u8 {
+                let mut px = vec![100u8 + i * 30; 20 * 20 * 4];
+                px[0] = 10;
+                px[4] = 240;
+                let mut f = gif::Frame::from_rgba_speed(20, 20, &mut px, 10);
+                f.dispose = gif::DisposalMethod::Keep;
+                f.delay = 4;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        let ext_trim_req = TransformRequest {
+            ops: vec![
+                Operation::Extract {
+                    left: 0,
+                    top: 0,
+                    width: 20,
+                    height: 20,
+                },
+                Operation::Trim {
+                    threshold: 5,
+                    color: None,
+                },
+            ],
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        let _ = engine
+            .execute_sync(&offset_gif, &ext_trim_req, None)
+            .unwrap();
+
+        // Sub-rect GIF frames with left/top offsets and partial alpha compositing + Background disposal
+        let mut sub_gif = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut sub_gif, 16, 16, &[]).unwrap();
+            for i in 0..2u8 {
+                let mut px = vec![0u8; 8 * 8 * 4];
+                for p in px.as_chunks_mut::<4>().0 {
+                    p.copy_from_slice(&[50 + i * 60, 140, 220, if i == 0 { 255 } else { 128 }]);
+                }
+                let mut f = gif::Frame::from_rgba_speed(8, 8, &mut px, 10);
+                f.left = 4;
+                f.top = 4;
+                f.dispose = gif::DisposalMethod::Background;
+                f.delay = 4;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        let sub_out = engine
+            .execute_sync(
+                &sub_gif,
+                &TransformRequest {
+                    output_format: OutputFormat::Gif,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(sub_out.format, ResolvedFormat::Gif);
+
+        // Fallback single-frame JPEG output from multi-frame input
+        let jpg_out = engine
+            .execute_sync(
+                &sub_gif,
+                &TransformRequest {
+                    output_format: OutputFormat::Jpeg,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(jpg_out.format, ResolvedFormat::Jpeg);
     }
 }

@@ -538,5 +538,55 @@ mod tests {
                 }
             }
         }
+
+        let rgb = gradient_rgb(8, 8);
+        assert!(
+            !encode_buffer(rgb.clone(), ResolvedFormat::Png, 80)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !encode_buffer_with_options(rgb.clone(), ResolvedFormat::Webp, 80, true)
+                .unwrap()
+                .is_empty()
+        );
+        let meta = EncodeMetadata {
+            icc_profile: crate::engine::color::canonical_srgb_icc_bytes(),
+            exif: Some(b"II*\x00\x08\x00\x00\x00\x00\x00\x00\x00".to_vec()),
+        };
+        assert!(
+            !encode_buffer_full(rgb.clone(), ResolvedFormat::Webp, 80, false, Some(&meta))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !encode_buffer_full(rgb, ResolvedFormat::Webp, 80, true, Some(&meta))
+                .unwrap()
+                .is_empty()
+        );
+        let rgb2 = gradient_rgb(8, 8);
+        assert!(
+            !encode_buffer_full(rgb2.clone(), ResolvedFormat::Jpeg, 85, false, Some(&meta))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !encode_buffer_full(rgb2.clone(), ResolvedFormat::Png, 85, false, Some(&meta))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !encode_buffer_with_plan_options(
+                rgb2,
+                ResolvedFormat::Png,
+                80,
+                false,
+                true,
+                (4, 3),
+                Some(&meta)
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 }

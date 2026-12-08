@@ -34,3 +34,16 @@ pub fn init_metrics() -> PrometheusHandle {
         })
         .clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_init_tracing_and_metrics_do_not_panic() {
+        init_tracing(LogFormat::Pretty);
+        init_tracing(LogFormat::Json);
+        let handle = init_metrics();
+        let _rendered = handle.render();
+    }
+}

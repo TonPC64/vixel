@@ -683,5 +683,133 @@ mod tests {
 
         let bad_action = RestParams::default();
         assert!(build_transform_from_action("unknown_action", &bad_action, &presets).is_err());
+
+        // Exercise remaining single_action_to_op & build_watermark_image_op branches
+        let mut presets = HashMap::new();
+        presets.insert(
+            "text_p".into(),
+            WatermarkPreset {
+                text: Some("CONFIDENTIAL".into()),
+                position: "center".into(),
+                opacity: 0.4,
+                scale: 0.15,
+                ..Default::default()
+            },
+        );
+        presets.insert("empty_p".into(), WatermarkPreset::default());
+
+        let text_wm = build_transform_from_action(
+            "watermarkimage",
+            &RestParams {
+                preset: Some("text_p".into()),
+                ..Default::default()
+            },
+            &presets,
+        )
+        .unwrap();
+        assert!(matches!(text_wm.ops[0], Operation::WatermarkText { .. }));
+
+        assert!(
+            build_transform_from_action(
+                "watermarkimage",
+                &RestParams {
+                    preset: Some("empty_p".into()),
+                    ..Default::default()
+                },
+                &presets
+            )
+            .is_err()
+        );
+        assert!(
+            build_transform_from_action(
+                "watermarkimage",
+                &RestParams {
+                    image: Some("preset:hack".into()),
+                    ..Default::default()
+                },
+                &presets
+            )
+            .is_err()
+        );
+        assert!(
+            build_transform_from_action(
+                "watermarkimage",
+                &RestParams {
+                    image: Some("data:image/png;base64,AAAA".into()),
+                    ..Default::default()
+                },
+                &presets
+            )
+            .is_ok()
+        );
+        assert!(
+            build_transform_from_action("watermarkimage", &RestParams::default(), &presets)
+                .is_err()
+        );
+
+        for (action, params) in [
+            (
+                "extract",
+                RestParams {
+                    left: Some(1),
+                    top: Some(2),
+                    areawidth: Some(10),
+                    areaheight: Some(10),
+                    ..Default::default()
+                },
+            ),
+            (
+                "smartcrop",
+                RestParams {
+                    width: Some(100),
+                    height: Some(100),
+                    ..Default::default()
+                },
+            ),
+            ("thumbnail", RestParams::default()),
+            ("trim", RestParams::default()),
+            ("flip", RestParams::default()),
+            ("flop", RestParams::default()),
+            ("grayscale", RestParams::default()),
+            ("autorotate", RestParams::default()),
+            ("thumbhash", RestParams::default()),
+            (
+                "blur",
+                RestParams {
+                    sigma: Some(2.0),
+                    ..Default::default()
+                },
+            ),
+            (
+                "sharpen",
+                RestParams {
+                    sigma: Some(1.5),
+                    ..Default::default()
+                },
+            ),
+            (
+                "convert",
+                RestParams {
+                    r#type: Some("webp".into()),
+                    ..Default::default()
+                },
+            ),
+        ] {
+            assert!(
+                build_transform_from_action(action, &params, &presets).is_ok(),
+                "action {action} should succeed"
+            );
+        }
+        assert!(
+            build_transform_from_action(
+                "rotate",
+                &RestParams {
+                    rotate: Some(45),
+                    ..Default::default()
+                },
+                &presets
+            )
+            .is_err()
+        );
     }
 }

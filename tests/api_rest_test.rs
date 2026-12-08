@@ -635,10 +635,135 @@ async fn test_all_rest_transform_and_system_endpoints() {
         .oneshot(
             Request::post("/info")
                 .header("x-api-key", "secret-key")
-                .body(Body::from(photo))
+                .body(Body::from(photo.clone()))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(authed.status(), StatusCode::OK);
+
+    // 6. GET /resize?url=... & GET /info?url=... against local origin + /watermarkimage?preset=badge
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served_jpg = photo.clone();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let body = served_jpg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 512];
+                let _ = sock.read(&mut buf).await;
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: image/jpeg\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(hdr.as_bytes()).await;
+                let _ = sock.write_all(&body).await;
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let badge_path = dir.path().join("badge.png");
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        16,
+        16,
+        image::Rgba([220, 40, 20, 200]),
+    ))
+    .save(&badge_path)
+    .unwrap();
+
+    let mut wm_cfg = AppConfig::auto_tuned(&SystemResources::detect());
+    wm_cfg.allow_private_ips = true;
+    wm_cfg.auto_webp = false;
+    wm_cfg.auto_avif = false;
+    wm_cfg.watermarks.insert(
+        "badge".into(),
+        vixel::config::WatermarkPreset {
+            image: Some(badge_path.to_str().unwrap().to_string()),
+            opacity: 0.7,
+            position: "southeast".into(),
+            scale: 0.25,
+            ..Default::default()
+        },
+    );
+    let wm_app = build_router(AppState::new(wm_cfg, SystemResources::detect(), None).unwrap());
+
+    let get_resize = wm_app
+        .clone()
+        .oneshot(
+            Request::get(format!(
+                "/resize?url=http://{addr}/pic.jpg&width=80&height=60&type=webp"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_resize.status(), StatusCode::OK);
+
+    let get_info = wm_app
+        .clone()
+        .oneshot(
+            Request::get(format!("/info?url=http://{addr}/pic.jpg"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_info.status(), StatusCode::OK);
+
+    let wm_img_resp = wm_app
+        .clone()
+        .oneshot(
+            Request::post("/watermarkimage?preset=badge&type=png")
+                .body(Body::from(photo.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wm_img_resp.status(), StatusCode::OK);
+
+    // REST error responses
+    let bad_pipe = wm_app
+        .clone()
+        .oneshot(
+            Request::post("/pipeline?operations=not-json")
+                .body(Body::from(photo.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_pipe.status(), StatusCode::BAD_REQUEST);
+
+    let bad_wm = wm_app
+        .clone()
+        .oneshot(
+            Request::post("/watermarkimage")
+                .body(Body::from(photo))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_wm.status(), StatusCode::BAD_REQUEST);
+
+    // 304 Not Modified on GET /resize with matching ETag
+    let etag = get_resize
+        .headers()
+        .get(axum::http::header::ETAG)
+        .unwrap()
+        .clone();
+    let get_304 = wm_app
+        .oneshot(
+            Request::get(format!(
+                "/resize?url=http://{addr}/pic.jpg&width=80&height=60&type=webp"
+            ))
+            .header(axum::http::header::IF_NONE_MATCH, etag)
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_304.status(), StatusCode::NOT_MODIFIED);
 }

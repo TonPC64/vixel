@@ -281,3 +281,89 @@ async fn read_l2_entry(op: &Operator, prefix: &str, key: &str, etag: &str) -> Op
         etag: etag.to_string(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_l2_format_roundtrip_for_all_resolved_formats() {
+        for fmt in [
+            ResolvedFormat::Jpeg,
+            ResolvedFormat::Png,
+            ResolvedFormat::Webp,
+            ResolvedFormat::Avif,
+            ResolvedFormat::Gif,
+            ResolvedFormat::Tiff,
+            ResolvedFormat::Blurhash,
+            ResolvedFormat::Thumbhash,
+        ] {
+            let code = format_to_u8(fmt);
+            assert_eq!(u8_to_format(code), Some(fmt));
+        }
+        assert_eq!(u8_to_format(255), None);
+    }
+
+    #[tokio::test]
+    async fn test_cache_l1_l2_filesystem_bypass_and_stats() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = AppConfig::auto_tuned(&crate::cgroup::SystemResources::detect());
+        cfg.l2_cache.backend = L2Backend::Disk;
+        cfg.l2_cache.disk_dir = dir.path().to_path_buf();
+
+        let layer1 = TieredCache::new(&cfg).unwrap();
+        let key = "0123456789abcdef0123456789abcdef".to_string();
+
+        let (img1, tier1) = layer1
+            .get_or_compute(key.clone(), false, || async {
+                Ok(TransformOutput {
+                    bytes: bytes::Bytes::from_static(b"IMGDATA"),
+                    format: ResolvedFormat::Png,
+                    width: 10,
+                    height: 12,
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(tier1, CacheHitTier::Miss);
+        assert_eq!(img1.width, 10);
+
+        // L1 hit
+        let (_img2, tier2) = layer1
+            .get_or_compute(key.clone(), false, || async {
+                panic!("should not compute on L1 hit")
+            })
+            .await
+            .unwrap();
+        assert_eq!(tier2, CacheHitTier::L1Memory);
+
+        // Wait briefly for background L2 write, then read from a fresh TieredCache -> L2 hit
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let layer2 = TieredCache::new(&cfg).unwrap();
+        let (img3, tier3) = layer2
+            .get_or_compute(key.clone(), false, || async {
+                panic!("should not compute on L2 hit")
+            })
+            .await
+            .unwrap();
+        assert_eq!(tier3, CacheHitTier::L2Store);
+        assert_eq!(img3.bytes.as_ref(), b"IMGDATA");
+
+        // Bypass cache
+        let (_img4, tier4) = layer2
+            .get_or_compute(key, true, || async {
+                Ok(TransformOutput {
+                    bytes: bytes::Bytes::from_static(b"BYPASS"),
+                    format: ResolvedFormat::Webp,
+                    width: 4,
+                    height: 4,
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(tier4, CacheHitTier::Miss);
+
+        let (l1_h, l2_h, m, _sz) = layer1.stats();
+        assert_eq!((l1_h, l2_h, m), (1, 0, 1));
+    }
+}

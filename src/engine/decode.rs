@@ -802,5 +802,89 @@ mod tests {
         assert!(sniff_header(&tiny_png, 10, 1_000_000).is_err());
         assert!(sniff_header(&tiny_png, 1024, 100).is_err());
         assert!(sniff_header(b"not-an-image", 1024, 1_000_000).is_err());
+
+        // Grayscale & GrayAlpha PNG + Grayscale JPEG + Unsupported PNM + SVG/JXL decode_pixels
+        let luma =
+            image::DynamicImage::ImageLuma8(image::GrayImage::from_pixel(8, 6, image::Luma([120])));
+        let mut luma_png = Vec::new();
+        luma.write_to(&mut Cursor::new(&mut luma_png), image::ImageFormat::Png)
+            .unwrap();
+        let luma_meta = sniff_header(&luma_png, 1024, 1_000_000).unwrap();
+        assert_eq!(
+            (luma_meta.channels, luma_meta.has_alpha, luma_meta.space),
+            (1, false, "b-w")
+        );
+
+        let mut luma_jpg = Vec::new();
+        luma.write_to(&mut Cursor::new(&mut luma_jpg), image::ImageFormat::Jpeg)
+            .unwrap();
+        let jpg_meta = sniff_header(&luma_jpg, 1024, 1_000_000).unwrap();
+        assert_eq!((jpg_meta.channels, jpg_meta.space), (1, "b-w"));
+        assert_eq!(
+            decode_pixels(&luma_jpg, &jpg_meta, None, 1_000_000)
+                .unwrap()
+                .layout,
+            ChannelLayout::L8
+        );
+
+        let la = image::DynamicImage::ImageLumaA8(image::GrayAlphaImage::from_pixel(
+            8,
+            6,
+            image::LumaA([120, 180]),
+        ));
+        let mut la_png = Vec::new();
+        la.write_to(&mut Cursor::new(&mut la_png), image::ImageFormat::Png)
+            .unwrap();
+        let la_meta = sniff_header(&la_png, 1024, 1_000_000).unwrap();
+        assert_eq!(
+            (la_meta.channels, la_meta.has_alpha, la_meta.space),
+            (2, true, "b-w")
+        );
+
+        // PNM (unsupported format)
+        assert!(matches!(
+            sniff_header(b"P6\n2 2\n255\n000000000000", 1024, 1_000_000),
+            Err(AppError::UnsupportedFormat(_))
+        ));
+
+        // oriented_dimensions & decode_pixels SVG
+        let mut rot_meta = la_meta.clone();
+        rot_meta.orientation = 6;
+        assert_eq!(rot_meta.oriented_dimensions(true), (6, 8));
+        assert_eq!(rot_meta.oriented_dimensions(false), (8, 6));
+
+        let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"10\"><rect width=\"12\" height=\"10\" fill=\"red\"/></svg>";
+        let svg_meta = sniff_header(svg, 1024, 1_000_000).unwrap();
+        assert_eq!(svg_meta.format, InputFormat::Svg);
+        let svg_buf = decode_pixels(svg, &svg_meta, None, 1_000_000).unwrap();
+        assert_eq!((svg_buf.width, svg_buf.height), (12, 10));
+
+        const RGB_JXL: &[u8] = &[
+            255, 10, 8, 16, 16, 80, 92, 8, 8, 0, 1, 0, 60, 0, 75, 24, 139, 21, 194, 65, 25, 94, 32,
+            0, 128, 8, 32, 8, 6,
+        ];
+        let jxl_meta = sniff_header(RGB_JXL, 1024, 1_000_000).unwrap();
+        assert_eq!(jxl_meta.format, InputFormat::Jxl);
+        let jxl_buf = decode_pixels(RGB_JXL, &jxl_meta, None, 1_000_000).unwrap();
+        assert_eq!((jxl_buf.width, jxl_buf.height), (2, 2));
+
+        // Grayscale JPEG with IDCT hint + HEIF tight memory budget guard
+        let luma_idct = decode_pixels(&luma_jpg, &jpg_meta, Some((4, 4)), 1_000_000).unwrap();
+        assert_eq!(luma_idct.layout, ChannelLayout::L8);
+        let heif_meta = ImageMetadata {
+            width: 100,
+            height: 100,
+            format: InputFormat::Heic,
+            channels: 3,
+            has_alpha: false,
+            orientation: 1,
+            space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
+        };
+        assert!(matches!(
+            decode_pixels(&[], &heif_meta, None, 10),
+            Err(AppError::ImageBomb(_))
+        ));
     }
 }

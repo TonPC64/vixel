@@ -696,5 +696,68 @@ mod tests {
                 .unwrap();
         }
         assert!(canvas.data.iter().any(|&v| v != 25));
+
+        // Full 5x7 font alphabet + symbols + empty text early return
+        apply_text_watermark(&mut canvas, "", 0.5, Gravity::Center, 0.1, [255, 255, 255]);
+        apply_text_watermark(
+            &mut canvas,
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:/@_!+()#& ?",
+            0.8,
+            Gravity::Center,
+            0.9,
+            [255, 255, 255],
+        );
+
+        // Call builtin bitmap watermark directly (bypassing system TTF on Linux/macOS)
+        let mut bmp_canvas =
+            PixelBuffer::new(320, 40, ChannelLayout::Rgba8, vec![10u8; 320 * 40 * 4]);
+        render_builtin_bitmap_watermark(
+            &mut bmp_canvas,
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:/@_!+()#& ?",
+            16.0,
+            2,
+            0.8,
+            Gravity::Center,
+            [240, 220, 180],
+        );
+        assert!(bmp_canvas.data.iter().any(|&v| v != 10));
+
+        // decode_data_uri_overlay valid + error branches + L8/La8/Rgb8 overlays
+        let mut png_bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_bytes, 4, 4);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[220u8; 4 * 4 * 4]).unwrap();
+        }
+        let data_uri = format!("data:image/png;base64,{}", BASE64_STD.encode(&png_bytes));
+        let decoded_ov = decode_data_uri_overlay(&data_uri, 1024, 100_000, 1024 * 1024).unwrap();
+        assert_eq!((decoded_ov.width, decoded_ov.height), (4, 4));
+        assert!(decode_data_uri_overlay("https://example.com", 1024, 100, 1024).is_err());
+        assert!(decode_data_uri_overlay("data:image/png", 1024, 100, 1024).is_err());
+        assert!(decode_data_uri_overlay("data:image/png,abc", 1024, 100, 1024).is_err());
+        assert!(decode_data_uri_overlay("data:image/png;base64,!!!", 1024, 100, 1024).is_err());
+
+        for ov_layout in [ChannelLayout::L8, ChannelLayout::La8, ChannelLayout::Rgb8] {
+            let ov = PixelBuffer::new(
+                8,
+                8,
+                ov_layout,
+                vec![128u8; 8 * 8 * ov_layout.bytes_per_pixel()],
+            );
+            apply_image_watermark(
+                &mut canvas,
+                &ov,
+                0.5,
+                Gravity::NorthWest,
+                0.2,
+                4,
+                4,
+                0.0,
+                0.0,
+            )
+            .unwrap();
+        }
     }
 }

@@ -355,4 +355,49 @@ mod tests {
         let bomb = sniff_header(&encoded.avif_file, 8, 100);
         assert!(matches!(bomb, Err(AppError::ImageBomb(_))));
     }
+
+    #[test]
+    fn avif_decodes_rgb_10bit_premultiplied_and_errors() {
+        let w = 8usize;
+        let h = 8usize;
+        let rgb_pixels: Vec<ravif::RGB8> = (0..(w * h))
+            .map(|i| ravif::RGB8::new((i * 17) as u8, 120, 40))
+            .collect();
+        let encoded_rgb = ravif::Encoder::new()
+            .with_quality(80.0)
+            .with_speed(8)
+            .with_bit_depth(ravif::BitDepth::Ten)
+            .encode_rgb(ravif::Img::new(&rgb_pixels, w, h))
+            .unwrap();
+        let hdr = sniff_avif_header(&encoded_rgb.avif_file).unwrap();
+        assert_eq!((hdr.width, hdr.height, hdr.has_alpha), (8, 8, false));
+        let buf = decode_avif(&encoded_rgb.avif_file, hdr.space, 8 * 1024 * 1024).unwrap();
+        assert_eq!(buf.layout, ChannelLayout::Rgb8);
+
+        let rgba_pixels: Vec<ravif::RGBA8> = (0..(w * h))
+            .map(|i| ravif::RGBA8::new(100, 150, 200, if i < 16 { 64 } else { 255 }))
+            .collect();
+        let encoded_premul = ravif::Encoder::new()
+            .with_quality(80.0)
+            .with_speed(8)
+            .with_alpha_color_mode(ravif::AlphaColorMode::Premultiplied)
+            .encode_rgba(ravif::Img::new(&rgba_pixels, w, h))
+            .unwrap();
+        let buf_premul = decode_avif(&encoded_premul.avif_file, "srgb", 8 * 1024 * 1024).unwrap();
+        assert_eq!(buf_premul.layout, ChannelLayout::Rgba8);
+
+        // Full-range RGB (I444) AVIF decode
+        let encoded_rgb_full = ravif::Encoder::new()
+            .with_quality(80.0)
+            .with_speed(8)
+            .with_internal_color_model(ravif::ColorModel::RGB)
+            .encode_rgb(ravif::Img::new(&rgb_pixels, w, h))
+            .unwrap();
+        let buf_full = decode_avif(&encoded_rgb_full.avif_file, "srgb", 8 * 1024 * 1024).unwrap();
+        assert_eq!(buf_full.layout, ChannelLayout::Rgb8);
+
+        assert!(sniff_avif_header(b"not-avif").is_err());
+        assert!(decode_avif(b"not-avif", "srgb", 1024 * 1024).is_err());
+        assert!(decode_av1_picture(&[], 1024).is_err());
+    }
 }

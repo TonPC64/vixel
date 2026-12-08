@@ -452,4 +452,72 @@ mod tests {
         assert!(adam7_plan.png_stream_resize.is_none());
         assert!(adam7_plan.estimated_peak_bytes > 90 * 1024 * 1024);
     }
+
+    #[test]
+    fn test_planner_extend_watermark_quantize_and_resize_dims() {
+        assert_eq!(
+            estimate_resize_dims(400, 200, None, None, Some(2.0), false),
+            (400, 200)
+        );
+        assert_eq!(
+            estimate_resize_dims(400, 200, None, None, Some(2.0), true),
+            (800, 400)
+        );
+        assert_eq!(
+            estimate_resize_dims(400, 200, Some(200), None, None, false),
+            (200, 100)
+        );
+        assert_eq!(
+            estimate_resize_dims(400, 200, None, Some(100), None, false),
+            (200, 100)
+        );
+        assert_eq!(
+            estimate_resize_dims(400, 200, Some(800), None, None, false),
+            (400, 200)
+        );
+        assert_eq!(
+            estimate_resize_dims(400, 200, None, None, None, false),
+            (400, 200)
+        );
+
+        let meta = ImageMetadata {
+            width: 800,
+            height: 600,
+            format: InputFormat::Encodable(ResolvedFormat::Png),
+            channels: 4,
+            has_alpha: true,
+            orientation: 1,
+            space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
+        };
+        let req = TransformRequest {
+            ops: vec![
+                Operation::Extend {
+                    width: 1000,
+                    height: 800,
+                    gravity: Gravity::Center,
+                    background: [0, 0, 0, 255],
+                },
+                Operation::WatermarkImage {
+                    source: "badge.png".into(),
+                    opacity: 0.5,
+                    gravity: Gravity::SouthEast,
+                    scale: 0.25,
+                    x_offset: 0,
+                    y_offset: 0,
+                    x_offset_pct: 0.0,
+                    y_offset_pct: 0.0,
+                },
+            ],
+            output_format: OutputFormat::Png,
+            quality: Some(80),
+            blurhash_components: Some((12, 0)),
+            ..Default::default()
+        };
+        let plan = build_plan(&meta, &req, ResolvedFormat::Png, 82);
+        assert!(plan.png_quantize);
+        assert_eq!(plan.blurhash_components, (9, 1));
+        assert!(plan.estimated_peak_bytes > 1000 * 800 * 4);
+    }
 }

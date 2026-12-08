@@ -428,7 +428,61 @@ mod tests {
     fn test_format_parsing_and_mime_types() {
         assert_eq!(OutputFormat::from_name("AUTO"), Some(OutputFormat::Auto));
         assert_eq!(OutputFormat::from_name("jpg"), Some(OutputFormat::Jpeg));
+        assert_eq!(OutputFormat::from_name("jpeg"), Some(OutputFormat::Jpeg));
+        assert_eq!(OutputFormat::from_name("png"), Some(OutputFormat::Png));
+        assert_eq!(OutputFormat::from_name("webp"), Some(OutputFormat::Webp));
+        assert_eq!(OutputFormat::from_name("gif"), Some(OutputFormat::Gif));
+        assert_eq!(OutputFormat::from_name("tif"), Some(OutputFormat::Tiff));
+        assert_eq!(OutputFormat::from_name("tiff"), Some(OutputFormat::Tiff));
+        assert_eq!(
+            OutputFormat::from_name("blurhash"),
+            Some(OutputFormat::Blurhash)
+        );
+        assert_eq!(
+            OutputFormat::from_name("thumbhash"),
+            Some(OutputFormat::Thumbhash)
+        );
+        assert_eq!(OutputFormat::from_name("unknown"), None);
+
+        assert_eq!(ResolvedFormat::Jpeg.mime_type(), "image/jpeg");
+        assert_eq!(ResolvedFormat::Png.mime_type(), "image/png");
         assert_eq!(ResolvedFormat::Avif.mime_type(), "image/avif");
         assert_eq!(ResolvedFormat::Webp.mime_type(), "image/webp");
+        assert_eq!(ResolvedFormat::Gif.mime_type(), "image/gif");
+        assert_eq!(ResolvedFormat::Tiff.mime_type(), "image/tiff");
+        assert_eq!(
+            ResolvedFormat::Blurhash.mime_type(),
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(
+            ResolvedFormat::Thumbhash.mime_type(),
+            "text/plain; charset=utf-8"
+        );
+
+        assert_eq!(Gravity::from_name("north"), Gravity::North);
+        assert_eq!(Gravity::from_name("south"), Gravity::South);
+        assert_eq!(Gravity::from_name("east"), Gravity::East);
+        assert_eq!(Gravity::from_name("west"), Gravity::West);
+        assert_eq!(Gravity::from_name("northeast"), Gravity::NorthEast);
+        assert_eq!(Gravity::from_name("northwest"), Gravity::NorthWest);
+        assert_eq!(Gravity::from_name("southeast"), Gravity::SouthEast);
+        assert_eq!(Gravity::from_name("southwest"), Gravity::SouthWest);
+        assert_eq!(
+            Gravity::from_name("fp:0.25:0.75"),
+            Gravity::focal_point(0.25, 0.75)
+        );
+        assert_eq!(Gravity::from_name("invalid"), Gravity::Center);
+        assert_eq!(Gravity::from_name("top"), Gravity::North);
+        assert_eq!(Gravity::from_name("bottom"), Gravity::South);
+        assert_eq!(Gravity::from_name("left"), Gravity::West);
+        assert_eq!(Gravity::from_name("right"), Gravity::East);
+        assert_eq!(Gravity::from_name("top-right"), Gravity::NorthEast);
+        assert_eq!(Gravity::from_name("top-left"), Gravity::NorthWest);
+        assert_eq!(Gravity::from_name("bottom-right"), Gravity::SouthEast);
+        assert_eq!(Gravity::from_name("bottom-left"), Gravity::SouthWest);
+        assert!(Gravity::parse_strict("fp:bad").is_err());
+        assert!(Gravity::parse_strict("fp:a:b").is_err());
+        assert!(Gravity::parse_strict("fp:2.0:0.5").is_err());
+        assert_eq!(OutputFormat::from_name("avif"), Some(OutputFormat::Avif));
     }
 }

@@ -141,6 +141,27 @@ mod tests {
                 .verify_proxy_signature(&sig_new, "400x400/https://images.example.com/hero.jpg")
                 .is_err()
         );
+        assert!(
+            guard
+                .verify_proxy_signature("not!valid!b64", payload)
+                .is_err()
+        );
+
+        let mut open_cfg = AppConfig::auto_tuned(&SystemResources::detect());
+        open_cfg.allow_unsigned = true;
+        let open_guard = SecurityGuard::new(&open_cfg);
+        assert!(open_guard.verify_proxy_signature("unsafe", payload).is_ok());
+        assert!(
+            open_guard
+                .verify_proxy_signature("anything", payload)
+                .is_ok()
+        );
+        open_cfg.allow_unsigned = false;
+        assert!(
+            SecurityGuard::new(&open_cfg)
+                .verify_proxy_signature("anything", payload)
+                .is_err()
+        );
     }
 
     #[test]
@@ -151,6 +172,10 @@ mod tests {
 
         let empty = HeaderMap::new();
         assert!(guard.verify_api_key(&empty).is_err());
+
+        let mut wrong = HeaderMap::new();
+        wrong.insert("x-api-key", "wrong-key".parse().unwrap());
+        assert!(guard.verify_api_key(&wrong).is_err());
 
         let mut h1 = HeaderMap::new();
         h1.insert("x-api-key", "svc-token-123".parse().unwrap());

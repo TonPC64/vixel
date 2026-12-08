@@ -322,19 +322,31 @@ mod tests {
                     let n = sock.read(&mut buf).await.unwrap_or(0);
                     let req = String::from_utf8_lossy(&buf[..n]);
                     let resp = if req.contains("GET /ok ") {
-                        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello".to_vec()
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+                            .to_vec()
                     } else if req.contains("GET /big ") {
-                        b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789".to_vec()
+                        let body = "0123456789".repeat(10);
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{body}"
+                        )
+                        .into_bytes()
                     } else if req.contains("GET /chunked_big ") {
                         let body = "0123456789abcdef";
                         format!(
-                            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n",
+                            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n",
                             body.len(),
                             body
                         )
                         .into_bytes()
+                    } else if req.contains("GET /redir ") {
+                        b"HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
+                    } else if req.contains("GET /loop ") {
+                        b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
                     } else {
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
                     };
                     let _ = sock.write_all(&resp).await;
                 });
@@ -365,6 +377,42 @@ mod tests {
         ));
         assert!(src.fetch(&format!("ftp://{addr}/ok")).await.is_err());
         assert!(src.fetch("not a url").await.is_err());
+
+        // Redirect follows Location safely when allow_private_ips = true; loop hits max redirects
+        assert_eq!(
+            src.fetch(&format!("http://{addr}/redir"))
+                .await
+                .unwrap()
+                .as_ref(),
+            b"hello"
+        );
+        assert!(src.fetch(&format!("http://{addr}/loop")).await.is_err());
+
+        // Wildcard allowed_hosts check
+        let mut wild_cfg = AppConfig::auto_tuned(&sys);
+        wild_cfg.allowed_hosts = vec!["*.example.com".into()];
+        let wild_src = HttpSource::new(&wild_cfg).unwrap();
+        assert!(
+            wild_src
+                .validate_url("https://cdn.example.com/a.png")
+                .is_ok()
+        );
+        assert!(wild_src.validate_url("https://evil.org/a.png").is_err());
+
+        // Private IP blocked when allow_private_ips = false
+        let mut strict_cfg = AppConfig::auto_tuned(&sys);
+        strict_cfg.allow_private_ips = false;
+        let strict_src = HttpSource::new(&strict_cfg).unwrap();
+        assert!(matches!(
+            strict_src.fetch(&format!("http://{addr}/ok")).await,
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(
+            strict_src
+                .validate_url("http://user:pass@127.0.0.1/ok")
+                .is_err()
+        );
+        assert!(strict_src.validate_url("http://[::1]/ok").is_err());
 
         // Host allowlist blocks unlisted hosts
         cfg.allowed_hosts = vec!["cdn.example.com".into()];

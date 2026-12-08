@@ -84,3 +84,48 @@ impl IntoResponse for AppError {
         (status, Json(body)).into_response()
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_all_app_error_status_codes_and_responses() {
+        let cases = [
+            (AppError::BadRequest("b".into()), StatusCode::BAD_REQUEST),
+            (AppError::Unauthorized("u".into()), StatusCode::UNAUTHORIZED),
+            (AppError::Forbidden("f".into()), StatusCode::FORBIDDEN),
+            (AppError::NotFound("n".into()), StatusCode::NOT_FOUND),
+            (
+                AppError::PayloadTooLarge("p".into()),
+                StatusCode::PAYLOAD_TOO_LARGE,
+            ),
+            (
+                AppError::UnsupportedFormat("uf".into()),
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+            (
+                AppError::ImageBomb("ib".into()),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (
+                AppError::Overloaded("o".into()),
+                StatusCode::TOO_MANY_REQUESTS,
+            ),
+            (AppError::Upstream("up".into()), StatusCode::BAD_GATEWAY),
+            (AppError::UpstreamTimeout, StatusCode::GATEWAY_TIMEOUT),
+            (
+                AppError::Processing("pr".into()),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (
+                AppError::Internal("in".into()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        ];
+        for (err, expected) in cases {
+            assert_eq!(err.status_code(), expected);
+            assert_eq!(err.into_response().status(), expected);
+        }
+    }
+}

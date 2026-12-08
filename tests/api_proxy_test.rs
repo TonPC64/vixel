@@ -77,6 +77,22 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
             ..Default::default()
         },
     );
+    cfg.watermarks.insert(
+        "local_icon".to_string(),
+        WatermarkPreset {
+            image: Some(
+                tmp_fs
+                    .path()
+                    .join("badge.png")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            opacity: 0.7,
+            position: "southwest".to_string(),
+            scale: 0.2,
+            ..Default::default()
+        },
+    );
 
     let state = AppState::new(cfg.clone(), sys.clone(), None).unwrap();
     let app = build_router(state);
@@ -278,6 +294,7 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
     let state2 = AppState::new(cfg, sys, None).unwrap();
     let app2 = build_router(state2);
     let resp_l2 = app2
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(&uri)
@@ -289,4 +306,33 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
         .unwrap();
     assert_eq!(resp_l2.status(), StatusCode::OK);
     assert_eq!(resp_l2.headers().get("x-vixel-cache").unwrap(), "HIT-L2");
+
+    // 7. Cache-Control: no-cache bypasses L1/L2 cache + local_icon preset hits direct file path
+    let local_payload = "120x80,wm:local_icon/fs:///hero.jpg";
+    let local_sig = SecurityGuard::sign_path("super-secret-key", local_payload);
+    let resp_local = app2
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/px/{local_sig}/{local_payload}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_local.status(), StatusCode::OK);
+
+    let resp_bypass = app2
+        .oneshot(
+            Request::builder()
+                .uri(&uri)
+                .header(header::ACCEPT, "image/webp,image/*;q=0.8")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_bypass.status(), StatusCode::OK);
+    assert_eq!(resp_bypass.headers().get("x-vixel-cache").unwrap(), "MISS");
 }

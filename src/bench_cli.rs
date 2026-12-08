@@ -159,3 +159,46 @@ pub async fn run_http_bench(
 
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_run_http_bench_against_local_listener() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 512];
+                    let _ = sock.read(&mut buf).await;
+                    let _ = sock
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                        .await;
+                });
+            }
+        });
+
+        let report_json = run_http_bench(
+            format!("http://{addr}/"),
+            1,
+            1,
+            Some("image/webp".into()),
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(report_json.total_requests >= 1);
+        assert!(report_json.success_2xx >= 1);
+
+        let report_text = run_http_bench(format!("http://{addr}/"), 1, 1, None, false)
+            .await
+            .unwrap();
+        assert!(report_text.total_requests >= 1);
+    }
+}

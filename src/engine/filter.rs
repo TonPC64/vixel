@@ -615,8 +615,13 @@ mod tests {
             assert_eq!((extended.width, extended.height), (12, 8));
         }
 
-        // Out-of-bounds extract fails cleanly
+        // Out-of-bounds extract fails cleanly + explicit-color trim + all EXIF orientations
         let small = PixelBuffer::new(4, 4, ChannelLayout::Rgb8, vec![0u8; 4 * 4 * 3]);
         assert!(execute_extract(&small, 4, 0, 2, 2).is_err());
+        let _ = execute_trim(&small, 5, Some([0, 0, 0, 255])).unwrap();
+        for ori in 1..=8u8 {
+            let out = apply_exif_orientation(small.clone(), ori);
+            assert_eq!((out.width, out.height), (4, 4));
+        }
     }
 }

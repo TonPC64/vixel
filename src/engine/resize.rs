@@ -247,4 +247,102 @@ mod tests {
         assert!((197..=201).contains(&resized.data[0]), "{:?}", resized.data);
         assert_eq!(&resized.data[1..], &[0, 0, 64]);
     }
+
+    #[test]
+    fn resize_covers_all_fit_modes_and_layouts() {
+        for layout in [
+            ChannelLayout::L8,
+            ChannelLayout::La8,
+            ChannelLayout::Rgb8,
+            ChannelLayout::Rgba8,
+        ] {
+            let src = PixelBuffer::new(
+                40,
+                20,
+                layout,
+                vec![110u8; 40 * 20 * usize::from(layout.channels())],
+            );
+            for fit in [
+                FitMode::Contain,
+                FitMode::Cover,
+                FitMode::Exact,
+                FitMode::Smart,
+                FitMode::Pad,
+            ] {
+                let out = execute_resize(
+                    src.clone(),
+                    Some(16),
+                    Some(16),
+                    None,
+                    fit,
+                    Gravity::Center,
+                    false,
+                )
+                .unwrap();
+                assert!(out.width <= 16 && out.height <= 16);
+            }
+
+            let scaled = execute_resize(
+                src.clone(),
+                None,
+                None,
+                Some(0.5),
+                FitMode::Contain,
+                Gravity::Center,
+                false,
+            )
+            .unwrap();
+            assert_eq!((scaled.width, scaled.height), (20, 10));
+
+            let enlarged = execute_resize(
+                src,
+                Some(60),
+                Some(30),
+                None,
+                FitMode::Contain,
+                Gravity::Center,
+                true,
+            )
+            .unwrap();
+            assert_eq!((enlarged.width, enlarged.height), (60, 30));
+        }
+
+        // Portrait cover crop (src_aspect < dst_aspect) + zero-dim error + 1:1 no-op bypass
+        let portrait = PixelBuffer::new(20, 40, ChannelLayout::Rgb8, vec![90u8; 20 * 40 * 3]);
+        let cov = execute_resize_with_background(
+            portrait.clone(),
+            Some(16),
+            Some(16),
+            None,
+            FitMode::Cover,
+            Gravity::Center,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!((cov.width, cov.height), (16, 16));
+        let noop = execute_resize(
+            portrait,
+            None,
+            None,
+            None,
+            FitMode::Contain,
+            Gravity::Center,
+            false,
+        )
+        .unwrap();
+        assert_eq!((noop.width, noop.height), (20, 40));
+        assert!(
+            execute_resize(
+                PixelBuffer::new(0, 10, ChannelLayout::Rgb8, vec![]),
+                Some(10),
+                Some(10),
+                None,
+                FitMode::Contain,
+                Gravity::Center,
+                false
+            )
+            .is_err()
+        );
+    }
 }
