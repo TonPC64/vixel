@@ -555,4 +555,68 @@ mod tests {
         assert_eq!(semi.layout, ChannelLayout::Rgb8);
         assert_eq!(semi.data, vec![255, 255, 255]);
     }
+
+    #[test]
+    fn test_blur_sharpen_extract_and_all_layouts() {
+        for layout in [
+            ChannelLayout::L8,
+            ChannelLayout::La8,
+            ChannelLayout::Rgb8,
+            ChannelLayout::Rgba8,
+        ] {
+            let bpp = usize::from(layout.channels());
+            let mut data = vec![40u8; 16 * 12 * bpp];
+            // Bright center block so blur/sharpen/extract all observe non-uniform signal
+            for y in 4..8 {
+                for x in 4..12 {
+                    let off = (y * 16 + x) * bpp;
+                    for c in 0..bpp {
+                        data[off + c] = 220;
+                    }
+                }
+            }
+            let buf = PixelBuffer::new(16, 12, layout, data);
+
+            for orient in 1..=8 {
+                let oriented = apply_exif_orientation(buf.clone(), orient);
+                assert_eq!(oriented.layout, layout);
+            }
+
+            let mut r90 = rotate_90(buf.clone());
+            assert_eq!((r90.width, r90.height, r90.layout), (12, 16, layout));
+            rotate_180_inplace(&mut r90);
+            let r270 = rotate_270(r90);
+            assert_eq!((r270.width, r270.height), (16, 12));
+
+            let mut fh = buf.clone();
+            flip_horizontal_inplace(&mut fh);
+            flip_vertical_inplace(&mut fh);
+            assert_eq!(fh.layout, layout);
+
+            let blurred = gaussian_blur(buf.clone(), 1.4);
+            assert_eq!(
+                (blurred.width, blurred.height, blurred.layout),
+                (16, 12, layout)
+            );
+
+            let sharpened = sharpen(blurred, 1.2);
+            assert_eq!(
+                (sharpened.width, sharpened.height, sharpened.layout),
+                (16, 12, layout)
+            );
+
+            let extracted = execute_extract(&buf, 4, 4, 8, 4).unwrap();
+            assert_eq!(
+                (extracted.width, extracted.height, extracted.layout),
+                (8, 4, layout)
+            );
+
+            let extended = execute_extend(&extracted, 12, 8, Gravity::SouthEast, [10, 20, 30, 255]);
+            assert_eq!((extended.width, extended.height), (12, 8));
+        }
+
+        // Out-of-bounds extract fails cleanly
+        let small = PixelBuffer::new(4, 4, ChannelLayout::Rgb8, vec![0u8; 4 * 4 * 3]);
+        assert!(execute_extract(&small, 4, 0, 2, 2).is_err());
+    }
 }

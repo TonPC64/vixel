@@ -550,3 +550,95 @@ async fn test_v080_thumbhash_trim_pad_palette_max_bytes_and_openapi() {
         serde_json::from_slice(&spec_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert!(spec["paths"]["/thumbhash"].is_object());
 }
+
+#[tokio::test]
+async fn test_all_rest_transform_and_system_endpoints() {
+    let sys = SystemResources::detect();
+    let mut cfg = AppConfig::auto_tuned(&sys);
+    cfg.auto_webp = false;
+    cfg.auto_avif = false;
+    let app = build_router(AppState::new(cfg.clone(), sys.clone(), None).unwrap());
+    let photo = make_jpeg(160, 120);
+
+    // System endpoints: /, /health, /metrics
+    let root_resp = app
+        .clone()
+        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(root_resp.status(), StatusCode::OK);
+    let health_resp = app
+        .clone()
+        .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(health_resp.status(), StatusCode::OK);
+    let metrics_resp = app
+        .clone()
+        .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(metrics_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Every single-action REST endpoint
+    for uri in [
+        "/fit?width=80&height=80&type=jpeg",
+        "/enlarge?width=200&height=150&type=jpeg",
+        "/crop?width=80&height=80&gravity=north&type=jpeg",
+        "/smartcrop?width=80&height=80&type=jpeg",
+        "/extract?left=10&top=10&areawidth=60&areaheight=40&type=png",
+        "/thumbnail?width=64&height=64&type=webp",
+        "/rotate?rotate=90&type=jpeg",
+        "/autorotate?type=jpeg",
+        "/flip?type=jpeg",
+        "/flop?type=jpeg",
+        "/blur?sigma=1.5&type=jpeg",
+        "/sharpen?sigma=1.2&type=jpeg",
+        "/grayscale?type=png",
+        "/watermark?text=VIXEL&opacity=0.6&rgb=255,255,255&type=jpeg",
+        "/blurhash",
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(Request::post(uri).body(Body::from(photo.clone())).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "failed on {uri}");
+    }
+
+    // Bad parameter returns 400 Bad Request
+    let bad_resp = app
+        .oneshot(
+            Request::post("/rotate?rotate=45")
+                .body(Body::from(photo.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
+
+    // Protected server rejects missing API key with 401 and accepts x-api-key
+    let mut auth_cfg = cfg;
+    auth_cfg.api_keys = vec!["secret-key".into()];
+    let auth_app = build_router(AppState::new(auth_cfg, sys, None).unwrap());
+    let unauth = auth_app
+        .clone()
+        .oneshot(
+            Request::post("/info")
+                .body(Body::from(photo.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+    let authed = auth_app
+        .oneshot(
+            Request::post("/info")
+                .header("x-api-key", "secret-key")
+                .body(Body::from(photo))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(authed.status(), StatusCode::OK);
+}
