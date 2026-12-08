@@ -499,4 +499,44 @@ mod tests {
         assert_eq!(dec.info().color_type, png::ColorType::Indexed);
         assert!(dec.info().palette.is_some());
     }
+
+    #[test]
+    fn encode_supports_gif_tiff_avif_png_and_webp_across_layouts() {
+        for layout in [
+            ChannelLayout::L8,
+            ChannelLayout::La8,
+            ChannelLayout::Rgb8,
+            ChannelLayout::Rgba8,
+        ] {
+            let buf = PixelBuffer::new(
+                16,
+                12,
+                layout,
+                vec![140u8; 16 * 12 * usize::from(layout.channels())],
+            );
+            for fmt in [
+                ResolvedFormat::Png,
+                ResolvedFormat::Gif,
+                ResolvedFormat::Tiff,
+                ResolvedFormat::Webp,
+                ResolvedFormat::Avif,
+            ] {
+                let res = encode_buffer_with_plan_options(
+                    buf.clone(),
+                    fmt,
+                    75,
+                    false,
+                    false,
+                    (4, 3),
+                    None,
+                );
+                if fmt == ResolvedFormat::Tiff && layout == ChannelLayout::La8 {
+                    assert!(res.is_err(), "TIFF should reject La8");
+                } else {
+                    let encoded = res.unwrap();
+                    assert!(!encoded.is_empty(), "empty output for {fmt:?} / {layout:?}");
+                }
+            }
+        }
+    }
 }

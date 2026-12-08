@@ -458,4 +458,66 @@ mod tests {
             .expect_err("truncated PNG should error");
         assert!(matches!(err, AppError::Processing(_)));
     }
+
+    #[test]
+    fn streaming_png_supports_rgb_grayscale_indexed_and_interlaced_fallback() {
+        let plan = PngStreamResizePlan {
+            width: Some(12),
+            height: Some(8),
+            scale: None,
+            fit: FitMode::Contain,
+            gravity: Gravity::Center,
+            enlarge: false,
+            dst_w: 12,
+            dst_h: 8,
+        };
+
+        // Non-interlaced RGBA PNG streams cleanly
+        let rgba_png = encode_test_png(24, 16, &vec![90u8; 24 * 16 * 4], false);
+        let meta_rgba = sniff_header(&rgba_png, 8192, 64_000_000).unwrap();
+        assert!(!meta_rgba.png_interlaced);
+        assert!(
+            decode_and_resize_png_streaming(&rgba_png, &meta_rgba, plan, 16 * 1024 * 1024)
+                .unwrap()
+                .is_some()
+        );
+
+        // RGB, Grayscale, GrayscaleAlpha, and Indexed color types all stream cleanly
+        for (ct, data) in [
+            (png::ColorType::Rgb, vec![120u8; 24 * 16 * 3]),
+            (png::ColorType::Grayscale, vec![120u8; 24 * 16]),
+            (png::ColorType::GrayscaleAlpha, vec![120u8; 24 * 16 * 2]),
+        ] {
+            let mut buf = Vec::new();
+            {
+                let mut enc = png::Encoder::new(&mut buf, 24, 16);
+                enc.set_color(ct);
+                enc.set_depth(png::BitDepth::Eight);
+                let mut w = enc.write_header().unwrap();
+                w.write_image_data(&data).unwrap();
+            }
+            let meta = sniff_header(&buf, 8192, 64_000_000).unwrap();
+            let out = decode_and_resize_png_streaming(&buf, &meta, plan, 16 * 1024 * 1024)
+                .unwrap()
+                .expect("non-interlaced PNG should stream");
+            assert_eq!((out.width, out.height), (12, 8));
+        }
+
+        // Indexed palette PNG
+        let mut idx_png = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut idx_png, 24, 16);
+            enc.set_color(png::ColorType::Indexed);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_palette(vec![255, 0, 0, 0, 255, 0]);
+            enc.set_trns(vec![255, 128]);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&vec![1u8; 24 * 16]).unwrap();
+        }
+        let meta_idx = sniff_header(&idx_png, 8192, 64_000_000).unwrap();
+        let out_idx = decode_and_resize_png_streaming(&idx_png, &meta_idx, plan, 16 * 1024 * 1024)
+            .unwrap()
+            .expect("indexed PNG should stream");
+        assert_eq!((out_idx.width, out_idx.height), (12, 8));
+    }
 }

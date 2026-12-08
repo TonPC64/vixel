@@ -306,4 +306,72 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn test_http_source_fetch_validates_scheme_status_and_size_limits() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let resp = if req.contains("GET /ok ") {
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello".to_vec()
+                    } else if req.contains("GET /big ") {
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789".to_vec()
+                    } else if req.contains("GET /chunked_big ") {
+                        let body = "0123456789abcdef";
+                        format!(
+                            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n",
+                            body.len(),
+                            body
+                        )
+                        .into_bytes()
+                    } else {
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                    };
+                    let _ = sock.write_all(&resp).await;
+                });
+            }
+        });
+
+        let sys = crate::cgroup::SystemResources::detect();
+        let mut cfg = AppConfig::auto_tuned(&sys);
+        cfg.allow_private_ips = true;
+        cfg.max_src_bytes = 8;
+        let src = HttpSource::new(&cfg).unwrap();
+
+        assert_eq!(
+            src.fetch(&format!("http://{addr}/ok"))
+                .await
+                .unwrap()
+                .as_ref(),
+            b"hello"
+        );
+        assert!(src.fetch(&format!("http://{addr}/missing")).await.is_err());
+        assert!(matches!(
+            src.fetch(&format!("http://{addr}/big")).await,
+            Err(AppError::PayloadTooLarge(_))
+        ));
+        assert!(matches!(
+            src.fetch(&format!("http://{addr}/chunked_big")).await,
+            Err(AppError::PayloadTooLarge(_))
+        ));
+        assert!(src.fetch(&format!("ftp://{addr}/ok")).await.is_err());
+        assert!(src.fetch("not a url").await.is_err());
+
+        // Host allowlist blocks unlisted hosts
+        cfg.allowed_hosts = vec!["cdn.example.com".into()];
+        let restricted = HttpSource::new(&cfg).unwrap();
+        assert!(matches!(
+            restricted.fetch(&format!("http://{addr}/ok")).await,
+            Err(AppError::Forbidden(_))
+        ));
+    }
 }
