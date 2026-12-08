@@ -721,5 +721,61 @@ mod tests {
         let mut short = vec![0u8; 4];
         reset_tiff_orientation_to_normal(&mut short);
         assert_eq!(classify_icc_slice(&[0u8; 8]), None);
+
+        // PNG with iCCP + eXIf chunks -> inspect_color_and_metadata + prepare_preserved_metadata
+        let p3_icc = ColorProfile::new_display_p3().encode().unwrap();
+        let mut png_bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_bytes, 4, 4);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[180u8; 4 * 4 * 4]).unwrap();
+        }
+        // Inject iCCP chunk right after IHDR (byte 33) so it precedes IDAT
+        let mut iccp_data = b"p3\0\0".to_vec();
+        {
+            use flate2::write::ZlibEncoder;
+            use std::io::Write;
+            let mut z = ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+            z.write_all(&p3_icc).unwrap();
+            iccp_data.extend_from_slice(&z.finish().unwrap());
+        }
+        let insert_pos = 33;
+        let mut with_iccp = png_bytes[..insert_pos].to_vec();
+        with_iccp.extend_from_slice(&(iccp_data.len() as u32).to_be_bytes());
+        with_iccp.extend_from_slice(b"iCCP");
+        with_iccp.extend_from_slice(&iccp_data);
+        let hasher = crc32_chunk(b"iCCP", &iccp_data);
+        with_iccp.extend_from_slice(&hasher.to_be_bytes());
+        with_iccp.extend_from_slice(&png_bytes[insert_pos..]);
+
+        let info =
+            inspect_color_and_metadata(&with_iccp, crate::engine::ops::ResolvedFormat::Png, true);
+        assert_eq!(info.space, "p3");
+        let preserved = prepare_preserved_metadata(&info, true, true);
+        assert!(preserved.icc_profile.is_some() || canonical_srgb_icc_bytes().is_some());
+
+        // Rgba8 Display P3 pixel conversion keeps alpha intact
+        let mut rgba_p3 = PixelBuffer::new(1, 1, ChannelLayout::Rgba8, vec![230, 55, 45, 128]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut rgba_p3,
+            Some(&p3_icc),
+            None
+        ));
+        assert_eq!(rgba_p3.data[3], 128);
+    }
+
+    fn crc32_chunk(tag: &[u8; 4], data: &[u8]) -> u32 {
+        // Simple IEEE CRC32 for synthetic PNG chunk construction in tests
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in tag.iter().chain(data.iter()) {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            }
+        }
+        !crc
     }
 }

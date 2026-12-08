@@ -395,5 +395,37 @@ hmac_keys = ["h1"]
         assert_eq!(loaded.workers, 3);
         assert!(!loaded.allow_unsigned);
         assert_eq!(loaded.allowed_hosts, vec!["cdn.example.com"]);
+
+        // Test apply_env_overrides directly via temp env vars
+        unsafe {
+            std::env::set_var("VIXEL_WORKERS", "5");
+            std::env::set_var("VIXEL_LOG_FORMAT", "json");
+            std::env::set_var("VIXEL_CACHE_MEMORY_MB", "32");
+            std::env::set_var("VIXEL_PIXEL_BUDGET_MB", "64");
+            std::env::set_var("VIXEL_MAX_SRC_MB", "10");
+            std::env::set_var("VIXEL_HMAC_KEYS", "k1, k2");
+            std::env::set_var("VIXEL_ALLOW_UNSIGNED", "true");
+        }
+        let env_cfg = AppConfig::load(None, &sys).unwrap();
+        assert_eq!(env_cfg.workers, 5);
+        assert_eq!(env_cfg.log_format, LogFormat::Json);
+        assert_eq!(env_cfg.l1_cache_bytes, 32 * 1024 * 1024);
+        assert_eq!(env_cfg.pixel_budget_bytes, 64 * 1024 * 1024);
+        assert_eq!(env_cfg.max_src_bytes, 10 * 1024 * 1024);
+        assert_eq!(env_cfg.hmac_keys, vec!["k1", "k2"]);
+        assert!(env_cfg.allow_unsigned);
+        unsafe {
+            for k in [
+                "VIXEL_WORKERS",
+                "VIXEL_LOG_FORMAT",
+                "VIXEL_CACHE_MEMORY_MB",
+                "VIXEL_PIXEL_BUDGET_MB",
+                "VIXEL_MAX_SRC_MB",
+                "VIXEL_HMAC_KEYS",
+                "VIXEL_ALLOW_UNSIGNED",
+            ] {
+                std::env::remove_var(k);
+            }
+        }
     }
 }

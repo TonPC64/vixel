@@ -851,5 +851,50 @@ mod tests {
             .unwrap();
         assert_eq!(out_gif.format, ResolvedFormat::Gif);
         assert_eq!(engine.inspect(&out_gif.bytes).unwrap().frame_count, 3);
+
+        // Animated GIF with Background disposal + Extend + FlipVertical + WatermarkText
+        let mut bg_gif = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut bg_gif, 24, 16, &[]).unwrap();
+            enc.set_repeat(gif::Repeat::Infinite).unwrap();
+            for i in 0..3u8 {
+                let mut px = vec![0u8; 24 * 16 * 4];
+                for p in px.as_chunks_mut::<4>().0 {
+                    p.copy_from_slice(&[30 * (i + 1), 80, 180, 255]);
+                }
+                let mut frame = gif::Frame::from_rgba_speed(24, 16, &mut px, 10);
+                frame.dispose = if i % 2 == 0 {
+                    gif::DisposalMethod::Background
+                } else {
+                    gif::DisposalMethod::Previous
+                };
+                frame.delay = 5;
+                enc.write_frame(&frame).unwrap();
+            }
+        }
+        let req_bg = TransformRequest {
+            ops: vec![
+                Operation::Resize {
+                    width: Some(12),
+                    height: Some(12),
+                    scale: None,
+                    fit: FitMode::Cover,
+                    gravity: Gravity::Center,
+                    enlarge: false,
+                },
+                Operation::FlipVertical,
+                Operation::WatermarkText {
+                    text: "GIF".into(),
+                    opacity: 0.6,
+                    gravity: Gravity::SouthEast,
+                    scale: 0.3,
+                    color: [255, 255, 255],
+                },
+            ],
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        let out_bg = engine.execute_sync(&bg_gif, &req_bg, None).unwrap();
+        assert_eq!(out_bg.format, ResolvedFormat::Gif);
     }
 }

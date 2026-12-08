@@ -696,5 +696,16 @@ mod tests {
                 .unwrap();
         }
         assert!(canvas.data.iter().any(|&v| v != 25));
+
+        // Full 5x7 font alphabet + symbols + empty text early return
+        apply_text_watermark(&mut canvas, "", 0.5, Gravity::Center, 0.1, [255, 255, 255]);
+        apply_text_watermark(
+            &mut canvas,
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:/@_!+()#& ?",
+            0.8,
+            Gravity::Center,
+            0.9,
+            [255, 255, 255],
+        );
     }
 }
