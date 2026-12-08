@@ -16,6 +16,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Handles `GET /px/{sig}/{options}/{*target}` proxy requests.
+#[utoipa::path(
+    get,
+    path = "/px/{sig}/{options}/{target}",
+    tag = "Proxy",
+    params(
+        ("sig" = String, Path, description = "HMAC-SHA256 base64url signature or `unsafe` when unsigned proxy is enabled"),
+        ("options" = String, Path, description = "Comma/slash-separated transform tokens (e.g. `rs:fill:800:600,f:webp,q:85`)"),
+        ("target" = String, Path, description = "Encoded/plain source URL, `s3://...`, or `local://...` target")
+    ),
+    responses(
+        (status = 200, description = "Transformed image bytes or BlurHash string"),
+        (status = 304, description = "Not modified (ETag matched)"),
+        (status = 400, description = "Invalid proxy options or source"),
+        (status = 403, description = "Invalid signature or SSRF/allowlist rejection")
+    )
+)]
 pub async fn handle_proxy(
     State(state): State<Arc<AppState>>,
     OriginalUri(orig_uri): OriginalUri,

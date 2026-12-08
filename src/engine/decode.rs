@@ -66,6 +66,7 @@ pub struct ImageMetadata {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(not(target_arch = "wasm32"), derive(utoipa::ToSchema))]
 pub struct ImageInfo {
     pub width: u32,
     pub height: u32,
