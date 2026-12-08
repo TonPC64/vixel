@@ -76,10 +76,12 @@ The runner captured only idle memory for peers that were OOM-killed immediately 
 
 These measurements are from `cargo bench --bench engine_bench` and `cargo test --test heap_profile_test`.
 
-| Pipeline (`4000x3000` 12 MP JPEG → `300x200` JPEG) | Single-Core Latency | Peak Live Heap (`dhat`) | Notes |
+| Workload / Pipeline | Single-Core Latency | Peak Live Heap (`dhat`) | Notes |
 | :--- | ---: | ---: | :--- |
-| **`vixel` (`1/8` IDCT + Native `Rgb8` + `fast_image_resize` SIMD)** | **22.73 ms** | **1.82 MiB** | Decodes scaled DCT blocks directly; keeps 3-byte `Rgb8` |
+| **`vixel` JPEG (`4000x3000` 12 MP → `300x200`, `1/8` IDCT + SIMD)** | **22.73 ms** | **1.82 MiB** | Decodes scaled DCT blocks directly; keeps 3-byte `Rgb8` |
 | Standard Pure-Rust (`image::DynamicImage` + `Lanczos3`) | 104.33 ms | 46.88 MiB | Materializes full `4000x3000` `RGBA8` bitmap before resize |
+| **`vixel` Streaming PNG (`6000x4000` 24 MP RGBA → `400x300` JPEG, `v0.7.0+`)** | — | **3.29 MiB** | Row-by-row scanline decode + Lanczos3 ring buffer (vs ~91.6 MiB raw) |
+| **`vixel` Streaming Animation (`100× 256x256` GIF → `128x128` WebP, `v0.7.0+`)** | — | **1.44 MiB** | $O(\text{single frame})$ canvas + reuse (vs ~25 MiB if 100 frames buffered) |
 
 ---
 
