@@ -414,6 +414,10 @@ hmac_keys = ["h1"]
         assert_eq!(env_cfg.max_src_bytes, 10 * 1024 * 1024);
         assert_eq!(env_cfg.hmac_keys, vec!["k1", "k2"]);
         assert!(env_cfg.allow_unsigned);
+        assert!(AppConfig::load(Some(&dir.path().join("missing.toml")), &sys).is_err());
+        let bad_toml = dir.path().join("bad.toml");
+        std::fs::write(&bad_toml, "not = [valid").unwrap();
+        assert!(AppConfig::load(Some(&bad_toml), &sys).is_err());
         unsafe {
             for k in [
                 "VIXEL_WORKERS",

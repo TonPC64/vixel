@@ -407,6 +407,12 @@ mod tests {
             strict_src.fetch(&format!("http://{addr}/ok")).await,
             Err(AppError::Forbidden(_))
         ));
+        assert!(
+            strict_src
+                .validate_url("http://user:pass@127.0.0.1/ok")
+                .is_err()
+        );
+        assert!(strict_src.validate_url("http://[::1]/ok").is_err());
 
         // Host allowlist blocks unlisted hosts
         cfg.allowed_hosts = vec!["cdn.example.com".into()];

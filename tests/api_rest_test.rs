@@ -738,6 +738,7 @@ async fn test_all_rest_transform_and_system_endpoints() {
     assert_eq!(bad_pipe.status(), StatusCode::BAD_REQUEST);
 
     let bad_wm = wm_app
+        .clone()
         .oneshot(
             Request::post("/watermarkimage")
                 .body(Body::from(photo))
@@ -746,4 +747,23 @@ async fn test_all_rest_transform_and_system_endpoints() {
         .await
         .unwrap();
     assert_eq!(bad_wm.status(), StatusCode::BAD_REQUEST);
+
+    // 304 Not Modified on GET /resize with matching ETag
+    let etag = get_resize
+        .headers()
+        .get(axum::http::header::ETAG)
+        .unwrap()
+        .clone();
+    let get_304 = wm_app
+        .oneshot(
+            Request::get(format!(
+                "/resize?url=http://{addr}/pic.jpg&width=80&height=60&type=webp"
+            ))
+            .header(axum::http::header::IF_NONE_MATCH, etag)
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_304.status(), StatusCode::NOT_MODIFIED);
 }

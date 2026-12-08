@@ -1033,5 +1033,18 @@ mod tests {
             )
             .unwrap();
         assert_eq!(sub_out.format, ResolvedFormat::Gif);
+
+        // Fallback single-frame JPEG output from multi-frame input
+        let jpg_out = engine
+            .execute_sync(
+                &sub_gif,
+                &TransformRequest {
+                    output_format: OutputFormat::Jpeg,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(jpg_out.format, ResolvedFormat::Jpeg);
     }
 }

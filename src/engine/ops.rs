@@ -472,5 +472,17 @@ mod tests {
             Gravity::focal_point(0.25, 0.75)
         );
         assert_eq!(Gravity::from_name("invalid"), Gravity::Center);
+        assert_eq!(Gravity::from_name("top"), Gravity::North);
+        assert_eq!(Gravity::from_name("bottom"), Gravity::South);
+        assert_eq!(Gravity::from_name("left"), Gravity::West);
+        assert_eq!(Gravity::from_name("right"), Gravity::East);
+        assert_eq!(Gravity::from_name("top-right"), Gravity::NorthEast);
+        assert_eq!(Gravity::from_name("top-left"), Gravity::NorthWest);
+        assert_eq!(Gravity::from_name("bottom-right"), Gravity::SouthEast);
+        assert_eq!(Gravity::from_name("bottom-left"), Gravity::SouthWest);
+        assert!(Gravity::parse_strict("fp:bad").is_err());
+        assert!(Gravity::parse_strict("fp:a:b").is_err());
+        assert!(Gravity::parse_strict("fp:2.0:0.5").is_err());
+        assert_eq!(OutputFormat::from_name("avif"), Some(OutputFormat::Avif));
     }
 }
