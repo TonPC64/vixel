@@ -44,6 +44,9 @@ enum ImageCommand {
         /// Also compute and include a BlurHash placeholder string
         #[arg(long)]
         blurhash: bool,
+        /// Also compute and include a base64 ThumbHash placeholder string
+        #[arg(long)]
+        thumbhash: bool,
     },
 }
 
@@ -58,9 +61,15 @@ struct ProcessArgs {
     width: Option<u32>,
     #[arg(long)]
     height: Option<u32>,
-    /// Fit mode: cover, contain, smart, exact
+    /// Fit mode: cover, contain, pad, smart, exact
     #[arg(long, default_value = "cover")]
     fit: String,
+    /// Strip uniform border rows/columns within threshold (0..=255) before resizing
+    #[arg(long)]
+    trim: Option<u8>,
+    /// Solid background hex color (`RRGGBB` or `RRGGBBAA`) for padding and alpha flattening
+    #[arg(long)]
+    bg: Option<String>,
     /// Crop/anchor gravity: center, north, south, east, west, northeast, northwest, southeast, southwest, or fp:<0..1>:<0..1>
     #[arg(long, default_value = "center")]
     gravity: String,
@@ -69,13 +78,22 @@ struct ProcessArgs {
     enlarge: bool,
     #[arg(short, long)]
     quality: Option<u8>,
+    /// Strict maximum output payload size in bytes (bounded quality binary search)
+    #[arg(long)]
+    max_bytes: Option<usize>,
+    /// Perceptual SSIM auto-quality target (0.75..=0.99)
+    #[arg(long)]
+    auto_quality: Option<f32>,
     /// Use lossless compression when supported by the target format (e.g. WebP VP8L)
     #[arg(long)]
     lossless: bool,
+    /// Quantize PNG output to 8-bit indexed palette (PLTE + tRNS)
+    #[arg(long)]
+    png_quantize: bool,
     /// Preserve embedded EXIF and ICC profile metadata in output
     #[arg(long)]
     keep_metadata: bool,
-    /// Explicit format override: jpeg, png, webp, avif, gif, tiff, blurhash
+    /// Explicit format override: jpeg, png, webp, avif, gif, tiff, blurhash, thumbhash
     #[arg(short, long)]
     format: Option<String>,
     /// BlurHash component grid (<X>x<Y>, 1..=9, default 4x3) when --format blurhash is used
@@ -115,7 +133,12 @@ fn main() -> anyhow::Result<()> {
         }
         | Commands::Process(args) => process(*args, &cfg),
         Commands::Img {
-            command: ImageCommand::Info { input, blurhash },
+            command:
+                ImageCommand::Info {
+                    input,
+                    blurhash,
+                    thumbhash,
+                },
         } => {
             let bytes = std::fs::read(input)?;
             let engine = ImageEngine::new(&cfg);
@@ -127,6 +150,14 @@ fn main() -> anyhow::Result<()> {
                 };
                 let out = engine.execute_sync(&bytes, &req, None)?;
                 info.blurhash = Some(String::from_utf8(out.bytes.to_vec())?);
+            }
+            if thumbhash {
+                let req = TransformRequest {
+                    output_format: OutputFormat::Thumbhash,
+                    ..Default::default()
+                };
+                let out = engine.execute_sync(&bytes, &req, None)?;
+                info.thumbhash = Some(String::from_utf8(out.bytes.to_vec())?);
             }
             println!("{}", serde_json::to_string(&info)?);
             Ok(())
@@ -141,10 +172,15 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         width,
         height,
         fit,
+        trim,
+        bg,
         gravity,
         enlarge,
         quality,
+        max_bytes,
+        auto_quality,
         lossless,
+        png_quantize,
         keep_metadata,
         format,
         blurhash_components,
@@ -163,14 +199,28 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
 
     let fit_mode = match fit.to_ascii_lowercase().as_str() {
         "contain" | "fit" => FitMode::Contain,
+        "pad" | "letterbox" => FitMode::Pad,
         "smart" | "smartcrop" => FitMode::Smart,
         "exact" | "stretch" => FitMode::Exact,
         _ => FitMode::Cover,
     };
 
+    let background = match bg.as_deref() {
+        Some(hex) => Some(vixel::engine::ops::parse_hex_rgba(hex).ok_or_else(|| {
+            anyhow::anyhow!("invalid --bg hex color '{hex}' (expected RRGGBB or RRGGBBAA)")
+        })?),
+        None => None,
+    };
+
     let crop_gravity = Gravity::parse_strict(&gravity).map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let mut ops = Vec::new();
+    if let Some(threshold) = trim {
+        ops.push(Operation::Trim {
+            threshold,
+            color: None,
+        });
+    }
     if width.is_some() || height.is_some() {
         ops.push(Operation::Resize {
             width,
@@ -252,8 +302,12 @@ fn process(args: ProcessArgs, cfg: &AppConfig) -> anyhow::Result<()> {
         ops,
         output_format: out_fmt,
         quality,
+        max_bytes,
+        auto_quality,
         lossless,
+        png_quantize,
         blurhash_components: parsed_bh_components,
+        background,
         strip_metadata: !keep_metadata,
         auto_orient: true,
     };

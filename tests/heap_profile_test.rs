@@ -45,6 +45,7 @@ fn test_idct_shrink_on_decode_heap_ceiling() {
         blurhash_components: None,
         strip_metadata: true,
         auto_orient: true,
+        ..Default::default()
     };
 
     // Start live heap profiling strictly around the image processing pipeline!
@@ -113,6 +114,7 @@ fn test_streaming_png_decode_heap_ceiling() {
         blurhash_components: None,
         strip_metadata: true,
         auto_orient: true,
+        ..Default::default()
     };
 
     let _guard = PROFILER_LOCK.lock().unwrap();
@@ -179,6 +181,7 @@ fn test_animated_gif_100_frames_heap_ceiling() {
         blurhash_components: None,
         strip_metadata: true,
         auto_orient: true,
+        ..Default::default()
     };
 
     let _guard = PROFILER_LOCK.lock().unwrap();

@@ -28,6 +28,7 @@ pub struct ExecutionPlan {
     pub target_format: ResolvedFormat,
     pub quality: u8,
     pub lossless: bool,
+    pub png_quantize: bool,
     pub blurhash_components: (u8, u8),
 }
 
@@ -76,7 +77,7 @@ pub fn build_plan(
             && u64::from(meta.width) * u64::from(meta.height) >= 2_500_000
             && (!apply_exif || !matches!(meta.orientation, 5..=8))
             && is_first_pixel_op
-            && !matches!(fit, FitMode::Smart)
+            && !matches!(fit, FitMode::Smart | FitMode::Pad)
         {
             let (actual_w, actual_h) = if *fit == FitMode::Contain && scale.is_none() {
                 if let (Some(tw), Some(th)) = (width.filter(|&w| w > 0), height.filter(|&h| h > 0))
@@ -130,7 +131,7 @@ pub fn build_plan(
                         ((f64::from(oriented_h) * s).round() as u32).max(1),
                     )
                 }
-                FitMode::Exact => (dst_w, dst_h),
+                FitMode::Exact | FitMode::Pad => (dst_w, dst_h),
             };
             svg_raster_size = Some(raster_dims);
         } else if meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg) {
@@ -151,8 +152,10 @@ pub fn build_plan(
                 idct_scale_hint = Some((req_w, req_h));
             }
         }
-    } else if negotiated_format == ResolvedFormat::Blurhash
-        && meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg)
+    } else if matches!(
+        negotiated_format,
+        ResolvedFormat::Blurhash | ResolvedFormat::Thumbhash
+    ) && meta.format == InputFormat::Encodable(ResolvedFormat::Jpeg)
         && !req
             .ops
             .iter()
@@ -160,8 +163,13 @@ pub fn build_plan(
         && meta.width >= 64
         && meta.height >= 64
     {
-        // BlurHash only needs <= 32x32 samples, so shrink-on-decode via 1/8 IDCT!
-        idct_scale_hint = Some((32, 32));
+        // Placeholders only need <= 32x32 (BlurHash) or <= 100x100 (ThumbHash), so shrink via IDCT!
+        let dim = if negotiated_format == ResolvedFormat::Thumbhash {
+            100
+        } else {
+            32
+        };
+        idct_scale_hint = Some((dim, dim));
     }
 
     // Estimate decoded source buffer size after IDCT scaling or direct SVG rasterization
@@ -206,6 +214,20 @@ pub fn build_plan(
         decoded_pixels * decode_bpp
     };
     let dst_buf_bytes = post_first_op_pixels * resize_bpp;
+    let max_extend_bytes = req
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            Operation::Extend { width, height, .. } => Some(
+                u64::from(*width)
+                    .saturating_mul(u64::from(*height))
+                    .saturating_mul(4),
+            ),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let dst_buf_bytes = dst_buf_bytes.max(max_extend_bytes);
     let max_overlay_bytes = req
         .ops
         .iter()
@@ -219,8 +241,17 @@ pub fn build_plan(
         })
         .max()
         .unwrap_or(0);
+    let png_quantize = req.png_quantize || (!req.lossless && req.quality.is_some_and(|q| q < 100));
+    let quant_scratch = if negotiated_format == ResolvedFormat::Png && png_quantize {
+        post_first_op_pixels
+            .saturating_mul(2)
+            .saturating_add(64 * 1024)
+    } else {
+        0
+    };
     // Floor at 512 KiB, sum of source + destination + temporary resized watermark buffers
-    let estimated_peak_bytes = (src_buf_bytes + dst_buf_bytes + max_overlay_bytes).max(512 * 1024);
+    let estimated_peak_bytes =
+        (src_buf_bytes + dst_buf_bytes + max_overlay_bytes + quant_scratch).max(512 * 1024);
 
     let quality = req.quality.unwrap_or(default_quality).clamp(1, 100);
     let (bh_x, bh_y) = req.blurhash_components.unwrap_or((4, 3));
@@ -235,6 +266,7 @@ pub fn build_plan(
         target_format: negotiated_format,
         quality,
         lossless: req.lossless,
+        png_quantize,
         blurhash_components,
     }
 }
@@ -315,6 +347,7 @@ mod tests {
             blurhash_components: None,
             strip_metadata: true,
             auto_orient: true,
+            ..Default::default()
         };
 
         let plan = build_plan(&meta, &req, ResolvedFormat::Jpeg, 82);

@@ -72,6 +72,21 @@ pub fn blurhash(
     String::from_utf8(out.bytes.to_vec()).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// Computes a base64-encoded ThumbHash placeholder string for an image, preserving aspect ratio and alpha.
+#[wasm_bindgen]
+pub fn thumbhash(input: &Uint8Array) -> Result<String, JsError> {
+    check_input_size(input)?;
+    let bytes = input.to_vec();
+    let metadata = sniff_header(&bytes, MAX_DIMENSION, MAX_PIXELS)?;
+    let req = TransformRequest {
+        output_format: OutputFormat::Thumbhash,
+        ..Default::default()
+    };
+    let plan = build_plan(&metadata, &req, ResolvedFormat::Thumbhash, DEFAULT_QUALITY);
+    let out = run_pipeline_sync(&bytes, &metadata, &req, &plan, DECODE_BUDGET_BYTES)?;
+    String::from_utf8(out.bytes.to_vec()).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// Fits an image inside a bounding box without enlargement and encodes it into the requested format.
 #[wasm_bindgen]
 pub fn resize(
@@ -88,7 +103,12 @@ pub fn resize(
         return Err(JsError::new("quality must be an integer from 1 to 100"));
     }
     let format = ResolvedFormat::from_name(format)
-        .filter(|format| !matches!(*format, ResolvedFormat::Avif | ResolvedFormat::Blurhash))
+        .filter(|format| {
+            !matches!(
+                *format,
+                ResolvedFormat::Avif | ResolvedFormat::Blurhash | ResolvedFormat::Thumbhash
+            )
+        })
         .ok_or_else(|| JsError::new("choose jpeg, png, webp, gif, or tiff output"))?;
     let pixels = resize_pixels(&input.to_vec(), max_width, max_height)?;
     Ok(encode_buffer(pixels, format, quality as u8)?.into())
@@ -142,7 +162,7 @@ pub fn transform(input: &Uint8Array, request_json: &str) -> Result<Vec<u8>, JsEr
         resolve_target_format(req.output_format, None, metadata.format.default_output());
     if target_format == ResolvedFormat::Avif {
         return Err(JsError::new(
-            "choose jpeg, png, webp, gif, tiff, or blurhash output",
+            "choose jpeg, png, webp, gif, tiff, blurhash, or thumbhash output",
         ));
     }
     validate_transform_request(&req, &metadata)?;
@@ -217,6 +237,17 @@ fn validate_transform_request(
                 }
                 cur_w = (*width).min(cur_w - *left);
                 cur_h = (*height).min(cur_h - *top);
+            }
+            Operation::Trim { .. } => {}
+            Operation::Extend { width, height, .. } => {
+                if *width == 0 || *height == 0 || *width > MAX_DIMENSION || *height > MAX_DIMENSION
+                {
+                    return Err(JsError::new(
+                        "extend width and height must be integers from 1 to 8192",
+                    ));
+                }
+                cur_w = cur_w.max(*width);
+                cur_h = cur_h.max(*height);
             }
             Operation::Resize {
                 width,

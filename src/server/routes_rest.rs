@@ -1,7 +1,9 @@
 use crate::cache::key::{compute_cache_key, key_to_etag};
 use crate::config::WatermarkPreset;
 pub use crate::engine::decode::ImageInfo as InfoResponse;
-use crate::engine::ops::{FitMode, Gravity, Operation, OutputFormat, Rotation, TransformRequest};
+use crate::engine::ops::{
+    FitMode, Gravity, Operation, OutputFormat, Rotation, TransformRequest, parse_hex_rgba,
+};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::server::negotiate::{
@@ -39,7 +41,10 @@ pub struct RestParams {
     pub areaheight: Option<u32>,
 
     pub quality: Option<u8>,
+    pub max_bytes: Option<usize>,
+    pub auto_quality: Option<f32>,
     pub lossless: Option<bool>,
+    pub png_quantize: Option<bool>,
     #[serde(alias = "format")]
     pub r#type: Option<String>,
     pub nocrop: Option<bool>,
@@ -57,9 +62,13 @@ pub struct RestParams {
     pub x_offset_pct: Option<f32>,
     pub y_offset_pct: Option<f32>,
     pub rgb: Option<String>,
+    pub bg: Option<String>,
+    pub trim: Option<u8>,
+    pub fit: Option<String>,
     pub stripmeta: Option<bool>,
     pub nocache: Option<bool>,
     pub blurhash: Option<bool>,
+    pub thumbhash: Option<bool>,
     pub operations: Option<String>,
 }
 
@@ -193,6 +202,12 @@ action_handler!(
     "Compute a BlurHash placeholder string"
 );
 action_handler!(
+    handle_thumbhash,
+    "thumbhash",
+    "/thumbhash",
+    "Compute a ThumbHash placeholder string"
+);
+action_handler!(
     handle_pipeline,
     "pipeline",
     "/pipeline",
@@ -229,8 +244,16 @@ pub async fn handle_info(
             output_format: OutputFormat::Blurhash,
             ..Default::default()
         };
-        let out = state.engine.execute(bytes, req, None).await?;
+        let out = state.engine.execute(bytes.clone(), req, None).await?;
         info.blurhash = String::from_utf8(out.bytes.to_vec()).ok();
+    }
+    if params.thumbhash.unwrap_or(false) {
+        let req = TransformRequest {
+            output_format: OutputFormat::Thumbhash,
+            ..Default::default()
+        };
+        let out = state.engine.execute(bytes, req, None).await?;
+        info.thumbhash = String::from_utf8(out.bytes.to_vec()).ok();
     }
     Ok(Json(info))
 }
@@ -341,14 +364,22 @@ fn build_transform_from_action(
         ops: Vec::new(),
         output_format: parse_format_param(params.r#type.as_deref())?,
         quality: params.quality,
+        max_bytes: params.max_bytes,
+        auto_quality: params.auto_quality,
         lossless: params.lossless.unwrap_or(false),
+        png_quantize: params.png_quantize.unwrap_or(false),
         blurhash_components: None,
+        background: params.bg.as_deref().and_then(parse_hex_rgba),
         strip_metadata: params.stripmeta.unwrap_or(true),
         auto_orient: true,
     };
 
     if action == "blurhash" {
         req.output_format = OutputFormat::Blurhash;
+        return Ok(req);
+    }
+    if action == "thumbhash" {
+        req.output_format = OutputFormat::Thumbhash;
         return Ok(req);
     }
 
@@ -400,7 +431,11 @@ fn single_action_to_op(
 
     match action.to_ascii_lowercase().as_str() {
         "resize" => {
-            let fit = if p.force.unwrap_or(false) {
+            let fit = if p.fit.as_deref().is_some_and(|f| {
+                f.eq_ignore_ascii_case("pad") || f.eq_ignore_ascii_case("letterbox")
+            }) {
+                FitMode::Pad
+            } else if p.force.unwrap_or(false) {
                 FitMode::Exact
             } else if p.nocrop.unwrap_or(false) {
                 FitMode::Contain
@@ -508,7 +543,12 @@ fn single_action_to_op(
             }))
         }
         "watermarkimage" => build_watermark_image_op(p, gravity, presets),
-        "convert" | "blurhash" => Ok(None),
+        "trim" => {
+            let threshold = p.trim.unwrap_or(10);
+            let color = p.bg.as_deref().and_then(parse_hex_rgba);
+            Ok(Some(Operation::Trim { threshold, color }))
+        }
+        "convert" | "blurhash" | "thumbhash" => Ok(None),
         other => Err(AppError::BadRequest(format!(
             "unsupported operation '{other}'"
         ))),

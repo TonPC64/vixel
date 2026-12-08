@@ -1,5 +1,5 @@
 use crate::engine::buffer::{ChannelLayout, PixelBuffer};
-use crate::engine::ops::Rotation;
+use crate::engine::ops::{Gravity, Rotation};
 use crate::error::AppError;
 
 pub fn apply_exif_orientation(buf: PixelBuffer, orientation: u8) -> PixelBuffer {
@@ -297,6 +297,180 @@ pub fn sharpen(src: PixelBuffer, sigma: f32) -> PixelBuffer {
     out
 }
 
+#[inline]
+fn pixel_to_rgba(px: &[u8], layout: ChannelLayout) -> [u8; 4] {
+    match layout {
+        ChannelLayout::L8 => [px[0], px[0], px[0], 255],
+        ChannelLayout::La8 => [px[0], px[0], px[0], px[1]],
+        ChannelLayout::Rgb8 => [px[0], px[1], px[2], 255],
+        ChannelLayout::Rgba8 => [px[0], px[1], px[2], px[3]],
+    }
+}
+
+#[inline]
+fn within_trim_threshold(px: [u8; 4], target: [u8; 4], threshold: u8) -> bool {
+    if target[3] == 0 && px[3] <= threshold {
+        return true;
+    }
+    let t = i16::from(threshold);
+    (i16::from(px[0]) - i16::from(target[0])).abs() <= t
+        && (i16::from(px[1]) - i16::from(target[1])).abs() <= t
+        && (i16::from(px[2]) - i16::from(target[2])).abs() <= t
+        && (i16::from(px[3]) - i16::from(target[3])).abs() <= t
+}
+
+/// Strips uniform border rows/columns matching `color` (or top-left pixel) within `threshold`.
+/// Returns `src` unchanged if the entire image matches (solid-color safety).
+pub fn execute_trim(
+    src: &PixelBuffer,
+    threshold: u8,
+    color: Option<[u8; 4]>,
+) -> Result<PixelBuffer, AppError> {
+    if src.width == 0 || src.height == 0 {
+        return Ok(src.clone());
+    }
+    let bpp = src.layout.bytes_per_pixel();
+    let target = color.unwrap_or_else(|| pixel_to_rgba(&src.data[..bpp], src.layout));
+    let w = src.width as usize;
+    let h = src.height as usize;
+    let row_stride = w * bpp;
+
+    let row_is_trim = |y: usize| -> bool {
+        let row = &src.data[y * row_stride..(y + 1) * row_stride];
+        row.chunks_exact(bpp)
+            .all(|px| within_trim_threshold(pixel_to_rgba(px, src.layout), target, threshold))
+    };
+
+    let mut top = 0usize;
+    while top < h && row_is_trim(top) {
+        top += 1;
+    }
+    if top == h {
+        return Ok(src.clone());
+    }
+
+    let mut bottom = h - 1;
+    while bottom > top && row_is_trim(bottom) {
+        bottom -= 1;
+    }
+
+    let col_is_trim = |x: usize| -> bool {
+        (top..=bottom).all(|y| {
+            let off = y * row_stride + x * bpp;
+            within_trim_threshold(
+                pixel_to_rgba(&src.data[off..off + bpp], src.layout),
+                target,
+                threshold,
+            )
+        })
+    };
+
+    let mut left = 0usize;
+    while left < w && col_is_trim(left) {
+        left += 1;
+    }
+    let mut right = w - 1;
+    while right > left && col_is_trim(right) {
+        right -= 1;
+    }
+
+    if left == 0 && top == 0 && right + 1 == w && bottom + 1 == h {
+        return Ok(src.clone());
+    }
+
+    execute_extract(
+        src,
+        left as u32,
+        top as u32,
+        (right - left + 1) as u32,
+        (bottom - top + 1) as u32,
+    )
+}
+
+/// Extends or pads `src` onto a `width x height` canvas filled with `background`, aligned by `gravity`.
+pub fn execute_extend(
+    src: &PixelBuffer,
+    width: u32,
+    height: u32,
+    gravity: Gravity,
+    background: [u8; 4],
+) -> PixelBuffer {
+    let cw = width.max(src.width).max(1);
+    let ch = height.max(src.height).max(1);
+    if cw == src.width && ch == src.height && (!src.layout.has_alpha() || background[3] == 0) {
+        return src.clone();
+    }
+
+    let mut out = PixelBuffer::allocate(cw, ch, ChannelLayout::Rgba8);
+    for px in out.data.as_chunks_mut::<4>().0 {
+        *px = background;
+    }
+
+    let (ox, oy) = gravity.align_offset(cw, ch, src.width, src.height);
+    let src_bpp = src.layout.bytes_per_pixel();
+    for y in 0..src.height {
+        let dst_y = (oy + y) as usize;
+        for x in 0..src.width {
+            let dst_x = (ox + x) as usize;
+            let s_off = (y as usize * src.width as usize + x as usize) * src_bpp;
+            let fg = pixel_to_rgba(&src.data[s_off..s_off + src_bpp], src.layout);
+            let d_off = (dst_y * cw as usize + dst_x) * 4;
+            if fg[3] == 255 {
+                out.data[d_off..d_off + 4].copy_from_slice(&fg);
+            } else if fg[3] > 0 {
+                let sa = f32::from(fg[3]) / 255.0;
+                let ba = f32::from(background[3]) / 255.0;
+                let oa = sa + ba * (1.0 - sa);
+                if oa > 0.0 {
+                    for c in 0..3 {
+                        let v = (f32::from(fg[c]) * sa
+                            + f32::from(background[c]) * ba * (1.0 - sa))
+                            / oa;
+                        out.data[d_off + c] = v.round().clamp(0.0, 255.0) as u8;
+                    }
+                    out.data[d_off + 3] = (oa * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Flattens `La8` or `Rgba8` alpha onto `background` in-place, converting to `Rgb8` when `background[3] == 255`.
+pub fn flatten_alpha_background(buf: &mut PixelBuffer, background: [u8; 4]) {
+    if !buf.layout.has_alpha() {
+        return;
+    }
+    buf.ensure_rgba8();
+    let opaque_bg = background[3] == 255;
+    if opaque_bg {
+        let mut rgb = Vec::with_capacity(buf.width as usize * buf.height as usize * 3);
+        for px in buf.data.as_chunks::<4>().0 {
+            let sa = f32::from(px[3]) / 255.0;
+            for c in 0..3 {
+                let v = f32::from(px[c]) * sa + f32::from(background[c]) * (1.0 - sa);
+                rgb.push(v.round().clamp(0.0, 255.0) as u8);
+            }
+        }
+        buf.layout = ChannelLayout::Rgb8;
+        buf.data = rgb;
+    } else {
+        let ba = f32::from(background[3]) / 255.0;
+        for px in buf.data.as_chunks_mut::<4>().0 {
+            let sa = f32::from(px[3]) / 255.0;
+            let oa = sa + ba * (1.0 - sa);
+            if oa > 0.0 {
+                for c in 0..3 {
+                    let v =
+                        (f32::from(px[c]) * sa + f32::from(background[c]) * ba * (1.0 - sa)) / oa;
+                    px[c] = v.round().clamp(0.0, 255.0) as u8;
+                }
+            }
+            px[3] = (oa * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,5 +523,36 @@ mod tests {
         let gray = grayscale(rgba);
         assert_eq!(gray.layout, ChannelLayout::La8);
         assert_eq!(gray.data, vec![255, 128]);
+    }
+
+    #[test]
+    fn trim_extend_pad_and_alpha_flatten_behave_safely() {
+        // 4x4 RGBA with 1px transparent border around 2x2 opaque red center
+        let mut data = vec![0u8; 4 * 4 * 4];
+        for y in 1..3 {
+            for x in 1..3 {
+                let off = (y * 4 + x) * 4;
+                data[off..off + 4].copy_from_slice(&[200, 10, 20, 255]);
+            }
+        }
+        let img = PixelBuffer::new(4, 4, ChannelLayout::Rgba8, data);
+        let trimmed = execute_trim(&img, 5, None).unwrap();
+        assert_eq!((trimmed.width, trimmed.height), (2, 2));
+
+        // Solid-color image does not panic or produce 0x0
+        let solid = PixelBuffer::new(4, 4, ChannelLayout::Rgb8, vec![255u8; 4 * 4 * 3]);
+        let solid_trimmed = execute_trim(&solid, 5, None).unwrap();
+        assert_eq!((solid_trimmed.width, solid_trimmed.height), (4, 4));
+
+        // Extend 2x2 onto 6x4 white background centered
+        let extended = execute_extend(&trimmed, 6, 4, Gravity::Center, [255, 255, 255, 255]);
+        assert_eq!((extended.width, extended.height), (6, 4));
+        assert_eq!(&extended.data[0..4], &[255, 255, 255, 255]);
+
+        // Alpha flatten onto white removes black-matte artifact
+        let mut semi = PixelBuffer::new(1, 1, ChannelLayout::Rgba8, vec![0, 0, 0, 0]);
+        flatten_alpha_background(&mut semi, [255, 255, 255, 255]);
+        assert_eq!(semi.layout, ChannelLayout::Rgb8);
+        assert_eq!(semi.data, vec![255, 255, 255]);
     }
 }

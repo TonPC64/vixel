@@ -3,6 +3,7 @@ use crate::engine::color::EncodeMetadata;
 use crate::engine::ops::{FitMode, Gravity, ResolvedFormat};
 use crate::engine::resize::{contain_dimensions, execute_resize};
 use crate::error::AppError;
+use base64::Engine as _;
 use bytes::Bytes;
 use image::codecs::gif::GifEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
@@ -42,10 +43,30 @@ pub fn encode_buffer_full(
 }
 
 pub fn encode_buffer_with_plan(
+    buf: PixelBuffer,
+    format: ResolvedFormat,
+    quality: u8,
+    lossless: bool,
+    blurhash_components: (u8, u8),
+    metadata: Option<&EncodeMetadata>,
+) -> Result<Bytes, AppError> {
+    encode_buffer_with_plan_options(
+        buf,
+        format,
+        quality,
+        lossless,
+        false,
+        blurhash_components,
+        metadata,
+    )
+}
+
+pub fn encode_buffer_with_plan_options(
     mut buf: PixelBuffer,
     format: ResolvedFormat,
     quality: u8,
     lossless: bool,
+    png_quantize: bool,
     blurhash_components: (u8, u8),
     metadata: Option<&EncodeMetadata>,
 ) -> Result<Bytes, AppError> {
@@ -96,6 +117,9 @@ pub fn encode_buffer_with_plan(
             })
         }
         ResolvedFormat::Png => {
+            if !lossless && png_quantize {
+                return encode_quantized_png(&mut buf, quality, metadata);
+            }
             let color_type = to_extended_color_type(buf.layout);
             let is_rgb = matches!(buf.layout, ChannelLayout::Rgb8 | ChannelLayout::Rgba8);
             encode_with_scratch(est_cap, |out| {
@@ -218,7 +242,75 @@ pub fn encode_buffer_with_plan(
                 .map_err(|e| AppError::Processing(format!("blurhash encode error: {e}")))?;
             Ok(Bytes::from(hash.into_bytes()))
         }
+        ResolvedFormat::Thumbhash => {
+            if buf.width > 100 || buf.height > 100 {
+                let (tw, th) = contain_dimensions(buf.width, buf.height, 100, 100, false);
+                buf = execute_resize(
+                    buf,
+                    Some(tw),
+                    Some(th),
+                    None,
+                    FitMode::Exact,
+                    Gravity::Center,
+                    false,
+                )?;
+            }
+            buf.ensure_rgba8();
+            let raw =
+                thumbhash::rgba_to_thumb_hash(buf.width as usize, buf.height as usize, &buf.data);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(raw);
+            Ok(Bytes::from(encoded.into_bytes()))
+        }
     }
+}
+
+fn encode_quantized_png(
+    buf: &mut PixelBuffer,
+    quality: u8,
+    metadata: Option<&EncodeMetadata>,
+) -> Result<Bytes, AppError> {
+    buf.ensure_rgba8();
+    let sample_fac = ((101 - i32::from(quality.clamp(1, 100))) / 3).clamp(1, 30);
+    let nq = color_quant::NeuQuant::new(sample_fac, 256, &buf.data);
+    let palette_rgba = nq.color_map_rgba();
+
+    let mut plte = Vec::with_capacity(256 * 3);
+    let mut trns = Vec::with_capacity(256);
+    for rgba in palette_rgba.as_chunks::<4>().0 {
+        plte.extend_from_slice(&rgba[..3]);
+        trns.push(rgba[3]);
+    }
+    while trns.last() == Some(&255) {
+        trns.pop();
+    }
+
+    let mut indices = Vec::with_capacity(buf.width as usize * buf.height as usize);
+    for px in buf.data.as_chunks::<4>().0 {
+        indices.push(nq.index_of(px) as u8);
+    }
+
+    let est_cap = (indices.len() / 2).clamp(4096, 4 * 1024 * 1024);
+    encode_with_scratch(est_cap, |out| {
+        let mut enc = png::Encoder::new(out, buf.width, buf.height);
+        enc.set_color(png::ColorType::Indexed);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Balanced);
+        enc.set_palette(plte);
+        if !trns.is_empty() {
+            enc.set_trns(trns);
+        }
+        let mut writer = enc
+            .write_header()
+            .map_err(|e| AppError::Processing(format!("png quantize header error: {e}")))?;
+        if let Some(meta) = metadata
+            && let Some(ref icc) = meta.icc_profile
+        {
+            let _ = writer.write_chunk(png::chunk::iCCP, icc);
+        }
+        writer
+            .write_image_data(&indices)
+            .map_err(|e| AppError::Processing(format!("png quantize write error: {e}")))
+    })
 }
 
 fn to_extended_color_type(layout: ChannelLayout) -> ExtendedColorType {
@@ -341,5 +433,70 @@ mod tests {
         // Verify blurhash decodes back cleanly
         let decoded = blurhash::decode(hash, 32, 24, 1.0).unwrap();
         assert_eq!(decoded.len(), 32 * 24 * 4);
+    }
+
+    #[test]
+    fn thumbhash_encode_preserves_aspect_and_alpha() {
+        let mut data = vec![0u8; 160 * 80 * 4];
+        for (i, px) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            px[0] = (i % 251) as u8;
+            px[1] = 100;
+            px[2] = 200;
+            px[3] = if i % 2 == 0 { 128 } else { 255 };
+        }
+        let buf = PixelBuffer::new(160, 80, ChannelLayout::Rgba8, data);
+        let out = encode_buffer_with_plan(buf, ResolvedFormat::Thumbhash, 80, false, (4, 3), None)
+            .unwrap();
+        let b64 = std::str::from_utf8(&out).unwrap();
+        use base64::Engine as _;
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap();
+        let (dw, dh, rgba) = thumbhash::thumb_hash_to_rgba(&raw).unwrap();
+        assert!(dw > dh, "expected landscape aspect ratio {dw}x{dh}");
+        assert_eq!(rgba.len(), dw * dh * 4);
+    }
+
+    #[test]
+    fn quantized_png_produces_indexed_plte_trns_and_shrinks_payload() {
+        let mut data = vec![0u8; 64 * 64 * 4];
+        for (i, px) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            px[0] = ((i * 3) % 256) as u8;
+            px[1] = ((i * 5) % 256) as u8;
+            px[2] = ((i * 7) % 256) as u8;
+            px[3] = if i % 4 == 0 { 128 } else { 255 };
+        }
+        let buf = PixelBuffer::new(64, 64, ChannelLayout::Rgba8, data);
+        let lossless = encode_buffer_with_plan_options(
+            buf.clone(),
+            ResolvedFormat::Png,
+            100,
+            true,
+            false,
+            (4, 3),
+            None,
+        )
+        .unwrap();
+        let quant = encode_buffer_with_plan_options(
+            buf,
+            ResolvedFormat::Png,
+            80,
+            false,
+            true,
+            (4, 3),
+            None,
+        )
+        .unwrap();
+        assert!(
+            quant.len() < lossless.len(),
+            "expected quantized PNG ({}) < lossless RGBA PNG ({})",
+            quant.len(),
+            lossless.len()
+        );
+        let dec = png::Decoder::new(std::io::Cursor::new(&quant))
+            .read_info()
+            .unwrap();
+        assert_eq!(dec.info().color_type, png::ColorType::Indexed);
+        assert!(dec.info().palette.is_some());
     }
 }

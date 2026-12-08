@@ -11,6 +11,7 @@ pub enum OutputFormat {
     Gif,
     Tiff,
     Blurhash,
+    Thumbhash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -23,6 +24,7 @@ pub enum ResolvedFormat {
     Gif,
     Tiff,
     Blurhash,
+    Thumbhash,
 }
 
 impl ResolvedFormat {
@@ -34,7 +36,7 @@ impl ResolvedFormat {
             Self::Avif => "image/avif",
             Self::Gif => "image/gif",
             Self::Tiff => "image/tiff",
-            Self::Blurhash => "text/plain; charset=utf-8",
+            Self::Blurhash | Self::Thumbhash => "text/plain; charset=utf-8",
         }
     }
 
@@ -47,6 +49,7 @@ impl ResolvedFormat {
             Self::Gif => "gif",
             Self::Tiff => "tiff",
             Self::Blurhash => "blurhash",
+            Self::Thumbhash => "thumbhash",
         }
     }
 
@@ -59,6 +62,7 @@ impl ResolvedFormat {
             "gif" => Some(Self::Gif),
             "tif" | "tiff" => Some(Self::Tiff),
             "blurhash" => Some(Self::Blurhash),
+            "thumbhash" => Some(Self::Thumbhash),
             _ => None,
         }
     }
@@ -83,6 +87,7 @@ impl From<ResolvedFormat> for OutputFormat {
             ResolvedFormat::Gif => Self::Gif,
             ResolvedFormat::Tiff => Self::Tiff,
             ResolvedFormat::Blurhash => Self::Blurhash,
+            ResolvedFormat::Thumbhash => Self::Thumbhash,
         }
     }
 }
@@ -95,6 +100,8 @@ pub enum FitMode {
     Cover,
     /// Resize preserving aspect ratio to fit within box (`fit`)
     Contain,
+    /// Resize to fit within box and pad remaining area with background color (`pad`)
+    Pad,
     /// Entropy + Sobel edge-guided cover crop (`smart`)
     Smart,
     /// Stretch to exact dimensions ignoring aspect ratio
@@ -270,6 +277,16 @@ pub enum Operation {
         width: u32,
         height: u32,
     },
+    Trim {
+        threshold: u8,
+        color: Option<[u8; 4]>,
+    },
+    Extend {
+        width: u32,
+        height: u32,
+        gravity: Gravity,
+        background: [u8; 4],
+    },
     Resize {
         width: Option<u32>,
         height: Option<u32>,
@@ -322,6 +339,14 @@ pub struct TransformRequest {
     pub lossless: bool,
     #[serde(default)]
     pub blurhash_components: Option<(u8, u8)>,
+    #[serde(default)]
+    pub background: Option<[u8; 4]>,
+    #[serde(default)]
+    pub png_quantize: bool,
+    #[serde(default)]
+    pub max_bytes: Option<usize>,
+    #[serde(default)]
+    pub auto_quality: Option<f32>,
     pub strip_metadata: bool,
     pub auto_orient: bool,
 }
@@ -334,9 +359,34 @@ impl Default for TransformRequest {
             quality: None,
             lossless: false,
             blurhash_components: None,
+            background: None,
+            png_quantize: false,
+            max_bytes: None,
+            auto_quality: None,
             strip_metadata: true,
             auto_orient: true,
         }
+    }
+}
+
+/// Parses `#RRGGBB`, `RRGGBB`, `#RRGGBBAA`, or `RRGGBBAA` into `[r, g, b, a]`.
+pub fn parse_hex_rgba(hex: &str) -> Option<[u8; 4]> {
+    let s = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    match s.len() {
+        6 => {
+            let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+            Some([r, g, b, 255])
+        }
+        8 => {
+            let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+            let a = u8::from_str_radix(&s[6..8], 16).ok()?;
+            Some([r, g, b, a])
+        }
+        _ => None,
     }
 }
 
