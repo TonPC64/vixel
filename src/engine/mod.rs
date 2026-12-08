@@ -991,5 +991,26 @@ mod tests {
             (out.width, out.height, out.format),
             (10, 10, ResolvedFormat::Png)
         );
+
+        // Async animated GIF execution through ImageEngine::execute
+        let mut gif_bytes = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut gif_bytes, 12, 12, &[]).unwrap();
+            for _ in 0..2 {
+                let mut px = vec![120u8; 12 * 12 * 4];
+                let mut f = gif::Frame::from_rgba_speed(12, 12, &mut px, 10);
+                f.delay = 5;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        let anim_req = TransformRequest {
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        let anim_out = engine
+            .execute(Bytes::from(gif_bytes), anim_req, None)
+            .await
+            .unwrap();
+        assert_eq!(anim_out.format, ResolvedFormat::Gif);
     }
 }

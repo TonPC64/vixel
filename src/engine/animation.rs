@@ -928,6 +928,14 @@ mod tests {
         );
         let webp_ops_req = TransformRequest {
             ops: vec![
+                Operation::Resize {
+                    width: Some(12),
+                    height: Some(12),
+                    scale: None,
+                    fit: FitMode::Pad,
+                    gravity: Gravity::Center,
+                    enlarge: false,
+                },
                 Operation::FlipHorizontal,
                 Operation::Sharpen { sigma: 1.0 },
                 Operation::WatermarkImage {
@@ -942,6 +950,7 @@ mod tests {
                 },
             ],
             output_format: OutputFormat::Webp,
+            lossless: true,
             ..Default::default()
         };
         let anim_webp2 = engine

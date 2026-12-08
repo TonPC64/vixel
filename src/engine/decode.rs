@@ -858,5 +858,14 @@ mod tests {
         assert_eq!(svg_meta.format, InputFormat::Svg);
         let svg_buf = decode_pixels(svg, &svg_meta, None, 1_000_000).unwrap();
         assert_eq!((svg_buf.width, svg_buf.height), (12, 10));
+
+        const RGB_JXL: &[u8] = &[
+            255, 10, 8, 16, 16, 80, 92, 8, 8, 0, 1, 0, 60, 0, 75, 24, 139, 21, 194, 65, 25, 94, 32,
+            0, 128, 8, 32, 8, 6,
+        ];
+        let jxl_meta = sniff_header(RGB_JXL, 1024, 1_000_000).unwrap();
+        assert_eq!(jxl_meta.format, InputFormat::Jxl);
+        let jxl_buf = decode_pixels(RGB_JXL, &jxl_meta, None, 1_000_000).unwrap();
+        assert_eq!((jxl_buf.width, jxl_buf.height), (2, 2));
     }
 }

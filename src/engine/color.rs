@@ -831,6 +831,23 @@ mod tests {
             None
         ));
         assert_eq!(la8.data[1], 200);
+
+        // Classify BT.2020, ProPhoto, and LUT-based sRGB profiles
+        let mut bt2020 = ColorProfile::new_srgb();
+        bt2020.cicp = None;
+        bt2020.update_rgb_colorimetry(moxcms::WHITE_POINT_D65, ColorPrimaries::BT_2020);
+        assert_eq!(classify_profile(&bt2020), "rec2020");
+
+        let mut prophoto = ColorProfile::new_srgb();
+        prophoto.cicp = None;
+        prophoto.update_rgb_colorimetry(moxcms::WHITE_POINT_D50, ColorPrimaries::PRO_PHOTO_RGB);
+        assert_eq!(classify_profile(&prophoto), "prophoto");
+
+        assert!(trc_is_srgb_like(Some(&ToneReprCurve::Lut(vec![563]))));
+        let mut lut256 = vec![0u16; 256];
+        lut256[128] = 14027;
+        assert!(trc_is_srgb_like(Some(&ToneReprCurve::Lut(lut256))));
+        assert!(!trc_is_srgb_like(None));
     }
 
     fn crc32_chunk(tag: &[u8; 4], data: &[u8]) -> u32 {
