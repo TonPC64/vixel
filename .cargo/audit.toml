@@ -1,9 +1,6 @@
-# RustSec cargo-audit configuration for vixel
 [advisories]
 ignore = [
-    # quick-xml is only used transitively by OpenDAL's S3 client to parse responses
-    # from administrator-configured S3/MinIO endpoints (never untrusted user XML).
-    "RUSTSEC-2026-0194",
-    "RUSTSEC-2026-0195",
+    # Transitive via opendal/services-gcs -> reqsign -> jsonwebtoken -> rsa 0.9.10.
+    # Marvin timing attack affects RSA PKCS#1 v1.5 decryption; GCS auth only performs JWT signing.
+    "RUSTSEC-2023-0071",
 ]
-informational_warnings = ["unmaintained", "unsound", "notice"]
