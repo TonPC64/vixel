@@ -3,8 +3,32 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import MarkdownIt from "markdown-it";
 
 const guides = { cli: "CLI", server: "Server", wasm: "WASM", api: "API", releases: "Releases" };
+const navItems = [
+  { id: "playground", label: "Playground", href: "" },
+  ...Object.entries(guides).map(([id, label]) => ({ id, label, href: `docs/${id}.html` })),
+];
 const repository = "https://github.com/TonPC64/vixel";
 const markdown = new MarkdownIt();
+
+function renderHeader({ base, current }) {
+  const homeHref = `${base}/`;
+  const links = navItems
+    .map(({ id, label, href }) => {
+      const url = href ? `${base}/${href}` : homeHref;
+      const aria = id === current ? ' aria-current="page"' : "";
+      return `          <a href="${url}"${aria}>${label}</a>`;
+    })
+    .join("\n");
+
+  return `<header class="site-header">
+      <div class="container header-content">
+        <a class="brand" href="${homeHref}" aria-label="Vixel">vixel</a>
+        <nav class="guide-nav" aria-label="Documentation">
+${links}
+        </nav>
+      </div>
+    </header>`;
+}
 
 markdown.renderer.rules.heading_open = (tokens, index, options, { anchors }, renderer) => {
   const id = tokens[index + 1].content.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -33,10 +57,17 @@ const publicDir = new URL("./public/", import.meta.url);
 await mkdir(publicDir, { recursive: true });
 await copyFile(new URL("../../docs/openapi.json", import.meta.url), new URL("openapi.json", publicDir));
 
+const indexPath = new URL("./index.html", import.meta.url);
+const indexHtml = await readFile(indexPath, "utf8");
+const headerPattern = /<header class="site-header">[\s\S]*?<\/header>/;
+assert(headerPattern.test(indexHtml), "Missing <header class=\"site-header\"> in index.html");
+await writeFile(
+  indexPath,
+  indexHtml.replace(headerPattern, renderHeader({ base: ".", current: "playground" })),
+);
+
 for (const [mode, label] of Object.entries(guides)) {
-  const navigation = Object.entries(guides).map(([name, text]) =>
-    `<a href="${name}.html"${name === mode ? ' aria-current="page"' : ""}>${text}</a>`,
-  ).join("\n          ");
+  const header = renderHeader({ base: "..", current: mode });
 
   if (mode === "api") {
     await writeFile(new URL("api.html", output), `<!doctype html>
@@ -131,15 +162,7 @@ for (const [mode, label] of Object.entries(guides)) {
     </style>
   </head>
   <body class="api-page">
-    <header class="site-header">
-      <div class="container header-content">
-        <a class="brand" href="../">vixel</a>
-        <nav class="guide-nav" aria-label="Documentation">
-          <a href="../">Demo</a>
-          ${navigation}
-        </nav>
-      </div>
-    </header>
+    ${header}
     <main class="container api-shell">
       <div class="api-toolbar">
         <h1>Vixel HTTP API Reference</h1>
@@ -180,15 +203,7 @@ for (const [mode, label] of Object.entries(guides)) {
     <link rel="stylesheet" href="../style.css">
   </head>
   <body>
-    <header class="site-header">
-      <div class="container header-content">
-        <a class="brand" href="../">vixel</a>
-        <nav class="guide-nav" aria-label="Documentation">
-          <a href="../">Demo</a>
-          ${navigation}
-        </nav>
-      </div>
-    </header>
+    ${header}
     <main class="container guide">
 ${markdown.render(source, { anchors: new Set() })}
     </main>
