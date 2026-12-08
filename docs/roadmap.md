@@ -14,9 +14,9 @@ This document outlines the prioritized feature roadmap for **`TonPC64/vixel`** (
 | **Wide-Gamut Color (Display P3)** | 8-bit `L8` / `La8` / `Rgb8` / `Rgba8` pipeline; ICC ignored | Full `lcms2` ICC color profile management | **Resolved in `v0.5.0`** via `moxcms`. |
 | **Watermarking & Overlays** | Text watermarks (`Operation::WatermarkText`, `wm:<preset>`) | Full multi-layer image & logo compositing | **Resolved in `v0.5.0`** (`Operation::WatermarkImage`). |
 | **Content-Aware Cropping** | `FitMode::Smart` (Sobel + chroma + skin-tone + integral image) | `vips_smartcrop` (entropy + edges + skin tones + focal points) | **Resolved in `v0.6.0`** (Shannon entropy + `fp:x:y` anchors). |
-| **AVIF & Next-Gen Formats** | JPEG, PNG, WebP, GIF, TIFF, HEIC/HEIF decode; AVIF encode only | AVIF decode, SVG (`librsvg`), JPEG XL (`.jxl`), PDF | **SVG resolved in `v0.6.0`** (`resvg`); AVIF & JXL decode in `v0.7.0`. |
-| **Animated Media (GIF / WebP)** | Still images only (flattens to first frame) | Frame-by-frame animated GIF/WebP resizing | **Medium-priority gap** for social & UGC apps. |
-| **Large Uncompressed PNG** | Full frame buffer allocation in RAM | Demand-driven scanline/tile streaming | **Architectural trade-off**; mitigated via row-by-row PNG decode. |
+| **AVIF & Next-Gen Formats** | JPEG, PNG, WebP, GIF, TIFF, HEIC/HEIF, SVG, AVIF, JXL decode | AVIF, SVG (`librsvg`), JPEG XL (`.jxl`), PDF | **Resolved in `v0.7.0`** (`rav1d` + `avif-parse`, `jxl-oxide`). |
+| **Animated Media (GIF / WebP)** | Streaming O(single-frame) animated GIF & WebP resize | Frame-by-frame animated GIF/WebP resizing | **Resolved in `v0.7.0`** (`gif` + `image-webp`). |
+| **Large Uncompressed PNG** | Row-by-row streaming scanline decode + resize (`>= 2.5 MP`) | Demand-driven scanline/tile streaming | **Resolved in `v0.7.0`** (`png::Reader::next_row()`). |
 
 ---
 
@@ -75,7 +75,7 @@ This document outlines the prioritized feature roadmap for **`TonPC64/vixel`** (
 
 ---
 
-### Priority 3: Next-Gen Decoders, Streaming PNG & Animated Media (`v0.7.0`)
+### Priority 3: Next-Gen Decoders, Streaming PNG & Animated Media (`v0.7.0` — Shipped)
 
 #### 8. Pure-Rust AVIF Input Decoding
 * **Current state:** Vixel encodes AVIF (`ravif`) and decodes HEIC (`heifer`), but cannot decode `.avif` source images (`image`'s `avif-native` pulls in C `dav1d`).
@@ -181,7 +181,7 @@ This document outlines the prioritized feature roadmap for **`TonPC64/vixel`** (
 | :--- | :--- | :--- | :--- |
 | **[`v0.5.0`](https://github.com/TonPC64/vixel/milestone/1)** *(Shipped)* | **CDN Core & Color Accuracy** | [#2](https://github.com/TonPC64/vixel/issues/2) Lossy WebP encode, [#3](https://github.com/TonPC64/vixel/issues/3) RFC 9110 `Accept` `q=` negotiation, [#4](https://github.com/TonPC64/vixel/issues/4) ICC (Display P3 $\to$ sRGB) + `strip_metadata`, [#6](https://github.com/TonPC64/vixel/issues/6) `Operation::WatermarkImage` | `webp-lossy`, `moxcms` |
 | **[`v0.6.0`](https://github.com/TonPC64/vixel/milestone/2)** *(Shipped)* | **Smart Media, Vector & LQIP** | [#5](https://github.com/TonPC64/vixel/issues/5) SmartCrop v2 (Shannon entropy + `fp:x:y`), [#7](https://github.com/TonPC64/vixel/issues/7) SVG rasterization, [#8](https://github.com/TonPC64/vixel/issues/8) BlurHash / LQIP output | `resvg`, `tiny-skia`, `blurhash` |
-| **[`v0.7.0`](https://github.com/TonPC64/vixel/milestone/3)** | **Next-Gen & Streaming Formats** | [#9](https://github.com/TonPC64/vixel/issues/9) Pure-Rust AVIF decode, [#10](https://github.com/TonPC64/vixel/issues/10) Streaming PNG decode, [#11](https://github.com/TonPC64/vixel/issues/11) JPEG XL decode, [#12](https://github.com/TonPC64/vixel/issues/12) Animated GIF/WebP | `rav1d-safe`, `png`, `jxl-oxide`, `gif` |
+| **[`v0.7.0`](https://github.com/TonPC64/vixel/milestone/3)** *(Shipped)* | **Next-Gen & Streaming Formats** | [#9](https://github.com/TonPC64/vixel/issues/9) Pure-Rust AVIF decode, [#10](https://github.com/TonPC64/vixel/issues/10) Streaming PNG decode, [#11](https://github.com/TonPC64/vixel/issues/11) JPEG XL decode, [#12](https://github.com/TonPC64/vixel/issues/12) Animated GIF/WebP | `rav1d`, `avif-parse`, `png`, `jxl-oxide`, `gif`, `image-webp` |
 | **[`v0.8.0`](https://github.com/TonPC64/vixel/milestone/4)** | **Perceptual Opt & E-Commerce** | [#18](https://github.com/TonPC64/vixel/issues/18) Lossy PNG quantization, [#19](https://github.com/TonPC64/vixel/issues/19) `max_bytes` / auto-quality, [#20](https://github.com/TonPC64/vixel/issues/20) Auto-trim/pad/flatten, [#21](https://github.com/TonPC64/vixel/issues/21) ThumbHash | `quantette`, `thumbhash`, `ssimulacra2` (opt-in) |
 | **[`v0.9.0`](https://github.com/TonPC64/vixel/milestone/5)** | **CDN Protocol & Multi-Cloud Ops** | [#22](https://github.com/TonPC64/vixel/issues/22) `ETag`/`304` & fallback images, [#23](https://github.com/TonPC64/vixel/issues/23) Named presets & `presets_only`, [#24](https://github.com/TonPC64/vixel/issues/24) Prometheus/OTLP & probes, [#25](https://github.com/TonPC64/vixel/issues/25) GCS/Azure origins | `metrics` / `prometheus`, OpenDAL (`gcs`, `azblob`) |
 | **[`v0.10.0`](https://github.com/TonPC64/vixel/milestone/6)** | **Hardening & Ecosystem DX** | [#26](https://github.com/TonPC64/vixel/issues/26) `cargo-fuzz` suite, [#27](https://github.com/TonPC64/vixel/issues/27) TS/Go/Python signing SDKs & migration docs, [#28](https://github.com/TonPC64/vixel/issues/28) Homebrew, Helm chart & Edge WASM templates | `cargo-fuzz`, Helm, Homebrew |

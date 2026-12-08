@@ -18,7 +18,7 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 ## Usage guides
 
-Vixel 0.6.0 adds SmartCrop v2 (local Shannon entropy + `fp:x:y` focal-point anchors), sandboxed pure-Rust `.svg`/`.svgz` vector rasterization (`resvg` + `tiny-skia`), and sub-millisecond BlurHash & tiny LQIP placeholder generation over 1/8 scaled JPEG IDCT buffers — building on pure-Rust lossy WebP (`webp-lossy`), RFC 9110 `Accept` `q=` negotiation, Display P3 / AdobeRGB to sRGB ICC conversion (`moxcms`), L1-cached image watermarks, and HEIC/HEIF still-photo support. You can inspect source dimensions and convert assets to JPEG, PNG, WebP, AVIF, GIF, TIFF, or BlurHash.
+Vixel 0.7.0 adds pure-Rust AVIF input decoding (`avif-parse` + `rav1d`), feature-gated JPEG XL (`.jxl`) input decoding (`jxl-oxide`), row-by-row streaming scanline decode + resize for large non-interlaced PNGs, and streaming O(single-frame) animated GIF & animated WebP resizing — building on SmartCrop v2 (`fp:x:y` + Shannon entropy), sandboxed `.svg`/`.svgz` rasterization (`resvg` + `tiny-skia`), sub-millisecond BlurHash placeholders, pure-Rust lossy WebP (`webp-lossy`), RFC 9110 `Accept` `q=` negotiation, Display P3 / AdobeRGB to sRGB ICC conversion (`moxcms`), L1-cached image watermarks, and HEIC/HEIF still-photo support. You can inspect source dimensions and convert assets to JPEG, PNG, WebP, AVIF, GIF, TIFF, or BlurHash.
 
 The server and CLI report format, color space, channels, alpha, and orientation alongside dimensions. The server can chain HTTP transforms. The CLI applies its transform flags to local files in a fixed order. The WASM package exposes aspect-ratio-preserving resize, transform operations, header metadata, and pixel output for custom encoders.
 

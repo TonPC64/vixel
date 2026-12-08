@@ -142,7 +142,7 @@ For additional source metadata, use `vixel img info` or call the server's `/info
 
 ## Inspect header metadata & BlurHash
 
-Version 0.4.0 and newer export `image_info(input)` for zero-pixel-decode metadata inspection, returning a JSON string with the detected type, dimensions, color space, channel layout, alpha status, and EXIF orientation. Version 0.6.0 and newer also export `blurhash(input, componentsX?, componentsY?)` (default `4×3`), using 1/8 scaled JPEG IDCT shrink-on-decode to generate compact BlurHash strings in under a millisecond.
+Version 0.4.0 and newer export `image_info(input)` for zero-pixel-decode metadata inspection, returning a JSON string with the detected type, dimensions, color space, channel layout, alpha status, and EXIF orientation. Version 0.6.0 and newer also export `blurhash(input, componentsX?, componentsY?)` (default `4×3`), using 1/8 scaled JPEG IDCT shrink-on-decode to generate compact BlurHash strings in under a millisecond. Version 0.7.0 adds row-by-row streaming scanline decode + resize for large non-interlaced PNGs (keeping peak WASM linear memory under 4 MiB even on 24 MP PNGs).
 
 ```js
 import init, { blurhash, image_info } from "./vixel-web/vixel.js";
@@ -177,10 +177,10 @@ Watermark text uses the built-in 5×7 bitmap font, with uppercase ASCII only. Th
 
 ## Publish the npm package
 
-For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.6.0`, run the following command.
+For the first version, run `make wasm-npm` with the build tools listed above. The command prints the npm tarball filename and uses the Cargo package version. Sign in with `npm login` and publish the tarball. For version `0.7.0`, run the following command.
 
 ```sh
-npm publish ./target/tonpc64-vixel-wasm-0.6.0.tgz --access public
+npm publish ./target/tonpc64-vixel-wasm-0.7.0.tgz --access public
 ```
 
 In the npm package settings, add a GitHub Actions trusted publisher for owner `TonPC64`, repository `vixel`, and workflow `release.yml`. Allow `npm publish` and leave the environment field empty. Subsequent GitHub releases publish the matching version to npm. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
