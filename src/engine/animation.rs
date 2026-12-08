@@ -948,5 +948,52 @@ mod tests {
             .execute_sync(&anim_webp.bytes, &webp_ops_req, None)
             .unwrap();
         assert_eq!(anim_webp2.format, ResolvedFormat::Webp);
+
+        // resolve_animated_output_format branches + GIF frame with Keep disposal & left/top offset + Extract/Trim
+        assert_eq!(
+            resolve_animated_output_format(
+                OutputFormat::Auto,
+                Some(ResolvedFormat::Webp),
+                ResolvedFormat::Gif
+            ),
+            ResolvedFormat::Webp
+        );
+        assert_eq!(
+            resolve_animated_output_format(OutputFormat::Png, None, ResolvedFormat::Gif),
+            ResolvedFormat::Png
+        );
+
+        let mut offset_gif = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut offset_gif, 20, 20, &[]).unwrap();
+            for i in 0..2u8 {
+                let mut px = vec![100u8 + i * 30; 20 * 20 * 4];
+                px[0] = 10;
+                px[4] = 240;
+                let mut f = gif::Frame::from_rgba_speed(20, 20, &mut px, 10);
+                f.dispose = gif::DisposalMethod::Keep;
+                f.delay = 4;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        let ext_trim_req = TransformRequest {
+            ops: vec![
+                Operation::Extract {
+                    left: 0,
+                    top: 0,
+                    width: 20,
+                    height: 20,
+                },
+                Operation::Trim {
+                    threshold: 5,
+                    color: None,
+                },
+            ],
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        let _ = engine
+            .execute_sync(&offset_gif, &ext_trim_req, None)
+            .unwrap();
     }
 }

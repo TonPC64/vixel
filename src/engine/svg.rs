@@ -326,5 +326,29 @@ mod tests {
             rasterize_svg(svg, Some((100, 100)), 100, None),
             Err(AppError::ImageBomb(_) | AppError::Overloaded(_))
         ));
+
+        // load_font_database with nested dir & dummy .ttf + short/UTF-8/depth errors
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("bad.ttf"), b"not-a-ttf").unwrap();
+        let _db = load_font_database(Some(dir.path()));
+
+        assert!(!looks_like_svg(b"<sv"));
+        assert!(parse_svg_tree(&[0xFF, 0xFE, 0xFD, 0xFC, 0xFB], None).is_err());
+
+        let mut deep =
+            String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">"#);
+        for _ in 0..270 {
+            deep.push_str("<g>");
+        }
+        for _ in 0..270 {
+            deep.push_str("</g>");
+        }
+        deep.push_str("</svg>");
+        assert!(parse_svg_tree(deep.as_bytes(), None).is_err());
+
+        let buf_nat = rasterize_svg(svg, None, 1024 * 1024, None).unwrap();
+        assert_eq!((buf_nat.width, buf_nat.height), (100, 100));
     }
 }

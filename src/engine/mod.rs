@@ -965,4 +965,31 @@ mod tests {
             ResolvedFormat::Thumbhash
         );
     }
+
+    #[tokio::test]
+    async fn engine_async_execute_handles_svg_and_raster() {
+        let sys = SystemResources::detect();
+        let cfg = AppConfig::auto_tuned(&sys);
+        let engine = ImageEngine::new(&cfg);
+        let svg = Bytes::from_static(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="blue"/></svg>"#,
+        );
+        let req = TransformRequest {
+            ops: vec![Operation::Resize {
+                width: Some(10),
+                height: Some(10),
+                scale: None,
+                fit: crate::engine::ops::FitMode::Contain,
+                gravity: crate::engine::ops::Gravity::Center,
+                enlarge: false,
+            }],
+            output_format: OutputFormat::Png,
+            ..Default::default()
+        };
+        let out = engine.execute(svg, req, None).await.unwrap();
+        assert_eq!(
+            (out.width, out.height, out.format),
+            (10, 10, ResolvedFormat::Png)
+        );
+    }
 }

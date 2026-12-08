@@ -278,6 +278,7 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
     let state2 = AppState::new(cfg, sys, None).unwrap();
     let app2 = build_router(state2);
     let resp_l2 = app2
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(&uri)
@@ -289,4 +290,19 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
         .unwrap();
     assert_eq!(resp_l2.status(), StatusCode::OK);
     assert_eq!(resp_l2.headers().get("x-vixel-cache").unwrap(), "HIT-L2");
+
+    // 7. Cache-Control: no-cache bypasses L1/L2 cache
+    let resp_bypass = app2
+        .oneshot(
+            Request::builder()
+                .uri(&uri)
+                .header(header::ACCEPT, "image/webp,image/*;q=0.8")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_bypass.status(), StatusCode::OK);
+    assert_eq!(resp_bypass.headers().get("x-vixel-cache").unwrap(), "MISS");
 }
