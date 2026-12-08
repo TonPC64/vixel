@@ -364,4 +364,36 @@ mod tests {
         assert_eq!(bare_cfg.l1_cache_bytes, 512 * 1024 * 1024);
         assert_eq!(bare_cfg.pixel_budget_bytes, 2 * 1024 * 1024 * 1024);
     }
+
+    #[test]
+    fn test_toml_file_load_and_example_config() {
+        let sys = SystemResources::detect();
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
+        let cfg = AppConfig::load(Some(&example), &sys).expect("parse config.example.toml");
+        assert!(cfg.port > 0);
+
+        let dir = tempfile::tempdir().unwrap();
+        let custom = dir.path().join("custom.toml");
+        std::fs::write(
+            &custom,
+            r#"
+host = "127.0.0.1"
+port = 9123
+workers = 3
+allow_unsigned = false
+auto_webp = true
+auto_avif = false
+allowed_hosts = ["cdn.example.com"]
+api_keys = ["k1"]
+hmac_keys = ["h1"]
+"#,
+        )
+        .unwrap();
+        let loaded = AppConfig::load(Some(&custom), &sys).unwrap();
+        assert_eq!(loaded.host, "127.0.0.1");
+        assert_eq!(loaded.port, 9123);
+        assert_eq!(loaded.workers, 3);
+        assert!(!loaded.allow_unsigned);
+        assert_eq!(loaded.allowed_hosts, vec!["cdn.example.com"]);
+    }
 }

@@ -805,4 +805,51 @@ mod tests {
             .expect_err("should reject > max_animation_frames");
         assert!(matches!(err, AppError::ImageBomb(_)));
     }
+
+    #[test]
+    fn animated_gif_and_webp_apply_rotate_blur_and_grayscale() {
+        let gif_bytes = make_test_gif(3, 24, 16);
+        let sys = SystemResources::detect();
+        let cfg = AppConfig::auto_tuned(&sys);
+        let engine = ImageEngine::new(&cfg);
+
+        // Rotate 180 + flip + blur + sharpen + grayscale -> WebP
+        let req_webp = TransformRequest {
+            ops: vec![
+                Operation::Resize {
+                    width: Some(12),
+                    height: Some(8),
+                    scale: None,
+                    fit: FitMode::Contain,
+                    gravity: Gravity::Center,
+                    enlarge: false,
+                },
+                Operation::Rotate {
+                    angle: crate::engine::ops::Rotation::Deg180,
+                },
+                Operation::FlipHorizontal,
+                Operation::Blur { sigma: 0.8 },
+                Operation::Sharpen { sigma: 0.8 },
+                Operation::Grayscale,
+            ],
+            output_format: OutputFormat::Auto,
+            ..Default::default()
+        };
+        let out_webp = engine
+            .execute_sync(&gif_bytes, &req_webp, Some(ResolvedFormat::Webp))
+            .unwrap();
+        assert_eq!(out_webp.format, ResolvedFormat::Webp);
+        let inspected_webp = engine.inspect(&out_webp.bytes).unwrap();
+        assert_eq!((inspected_webp.width, inspected_webp.height), (12, 8));
+        assert_eq!(inspected_webp.frame_count, 3);
+
+        // Re-process animated WebP output -> Animated GIF explicitly
+        let mut req_gif = req_webp;
+        req_gif.output_format = OutputFormat::Gif;
+        let out_gif = engine
+            .execute_sync(&out_webp.bytes, &req_gif, None)
+            .unwrap();
+        assert_eq!(out_gif.format, ResolvedFormat::Gif);
+        assert_eq!(engine.inspect(&out_gif.bytes).unwrap().frame_count, 3);
+    }
 }

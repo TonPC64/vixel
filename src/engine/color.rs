@@ -693,5 +693,33 @@ mod tests {
             .get_uint(0)
             .unwrap();
         assert_eq!(orient, 1);
+
+        // Big-endian TIFF (MM\0*) with Orientation = 8
+        let mut tiff_be = vec![
+            b'M', b'M', 0x00, 0x2A, // BE magic
+            0x00, 0x00, 0x00, 0x08, // IFD0 offset = 8
+            0x00, 0x01, // 1 entry
+            0x01, 0x12, // Tag 0x0112 (Orientation)
+            0x00, 0x03, // Type 3 (SHORT)
+            0x00, 0x00, 0x00, 0x01, // Count 1
+            0x00, 0x08, 0x00, 0x00, // Value = 8
+            0x00, 0x00, 0x00, 0x00, // Next IFD = 0
+        ];
+        reset_tiff_orientation_to_normal(&mut tiff_be);
+        let exif_be = exif::Reader::new().read_raw(tiff_be).unwrap();
+        assert_eq!(
+            exif_be
+                .get_field(exif::Tag::Orientation, exif::In::PRIMARY)
+                .unwrap()
+                .value
+                .get_uint(0)
+                .unwrap(),
+            1
+        );
+
+        // Malformed/short slices do not panic
+        let mut short = vec![0u8; 4];
+        reset_tiff_orientation_to_normal(&mut short);
+        assert_eq!(classify_icc_slice(&[0u8; 8]), None);
     }
 }
