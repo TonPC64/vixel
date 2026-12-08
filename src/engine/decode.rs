@@ -867,5 +867,24 @@ mod tests {
         assert_eq!(jxl_meta.format, InputFormat::Jxl);
         let jxl_buf = decode_pixels(RGB_JXL, &jxl_meta, None, 1_000_000).unwrap();
         assert_eq!((jxl_buf.width, jxl_buf.height), (2, 2));
+
+        // Grayscale JPEG with IDCT hint + HEIF tight memory budget guard
+        let luma_idct = decode_pixels(&luma_jpg, &jpg_meta, Some((4, 4)), 1_000_000).unwrap();
+        assert_eq!(luma_idct.layout, ChannelLayout::L8);
+        let heif_meta = ImageMetadata {
+            width: 100,
+            height: 100,
+            format: InputFormat::Heic,
+            channels: 3,
+            has_alpha: false,
+            orientation: 1,
+            space: "srgb",
+            png_interlaced: false,
+            frame_count: 1,
+        };
+        assert!(matches!(
+            decode_pixels(&[], &heif_meta, None, 10),
+            Err(AppError::ImageBomb(_))
+        ));
     }
 }

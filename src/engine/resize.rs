@@ -306,5 +306,43 @@ mod tests {
             .unwrap();
             assert_eq!((enlarged.width, enlarged.height), (60, 30));
         }
+
+        // Portrait cover crop (src_aspect < dst_aspect) + zero-dim error + 1:1 no-op bypass
+        let portrait = PixelBuffer::new(20, 40, ChannelLayout::Rgb8, vec![90u8; 20 * 40 * 3]);
+        let cov = execute_resize_with_background(
+            portrait.clone(),
+            Some(16),
+            Some(16),
+            None,
+            FitMode::Cover,
+            Gravity::Center,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!((cov.width, cov.height), (16, 16));
+        let noop = execute_resize(
+            portrait,
+            None,
+            None,
+            None,
+            FitMode::Contain,
+            Gravity::Center,
+            false,
+        )
+        .unwrap();
+        assert_eq!((noop.width, noop.height), (20, 40));
+        assert!(
+            execute_resize(
+                PixelBuffer::new(0, 10, ChannelLayout::Rgb8, vec![]),
+                Some(10),
+                Some(10),
+                None,
+                FitMode::Contain,
+                Gravity::Center,
+                false
+            )
+            .is_err()
+        );
     }
 }

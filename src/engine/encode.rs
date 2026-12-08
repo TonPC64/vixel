@@ -564,5 +564,29 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        let rgb2 = gradient_rgb(8, 8);
+        assert!(
+            !encode_buffer_full(rgb2.clone(), ResolvedFormat::Jpeg, 85, false, Some(&meta))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !encode_buffer_full(rgb2.clone(), ResolvedFormat::Png, 85, false, Some(&meta))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !encode_buffer_with_plan_options(
+                rgb2,
+                ResolvedFormat::Png,
+                80,
+                false,
+                true,
+                (4, 3),
+                Some(&meta)
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 }
