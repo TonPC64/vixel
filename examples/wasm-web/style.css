@@ -146,6 +146,21 @@ p, h1, h2, h3, figure { margin: 0; }
   box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 6px 16px -6px rgba(47, 75, 255, 0.6);
 }
 .guide-nav [aria-current="page"]:hover { color: #fff; background: var(--fill-gradient); }
+.guide-nav .github-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-color: rgba(47, 75, 255, 0.2);
+  background: rgba(255, 255, 255, 0.72);
+}
+.guide-nav .star-tag {
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--link);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
 
 /* Guide pages */
 .guide {
@@ -216,6 +231,37 @@ p, h1, h2, h3, figure { margin: 0; }
 }
 @keyframes shimmer { to { background-position: 100% 0; } }
 .intro p { max-width: 78ch; margin-top: 0.8rem; color: var(--muted); }
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+.hero-cta, .hero-github {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+.hero-cta {
+  color: #fff;
+  background: var(--fill-gradient);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 8px 20px -6px rgba(47, 75, 255, 0.6);
+}
+.hero-cta:hover { color: #fff; transform: translateY(-1px); }
+.hero-github {
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-strong);
+  box-shadow: var(--specular), 0 6px 16px -8px rgba(47, 75, 255, 0.35);
+  color: var(--ink);
+}
+.hero-github:hover { background: #fff; transform: translateY(-1px); color: var(--link); }
 
 /* CSS-only glass pixel cubes */
 .cube {
