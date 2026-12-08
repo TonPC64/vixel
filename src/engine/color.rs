@@ -852,6 +852,15 @@ mod tests {
         let heif_bytes = include_bytes!("../../tests/fixtures/rotated-grid.heic");
         let heif_info = inspect_heif_color_and_metadata(heif_bytes, true);
         assert!(!heif_info.space.is_empty());
+
+        for fmt in [
+            crate::engine::ops::ResolvedFormat::Webp,
+            crate::engine::ops::ResolvedFormat::Gif,
+            crate::engine::ops::ResolvedFormat::Tiff,
+            crate::engine::ops::ResolvedFormat::Avif,
+        ] {
+            assert_eq!(inspect_color_and_metadata(&[], fmt, false).space, "srgb");
+        }
     }
 
     fn crc32_chunk(tag: &[u8; 4], data: &[u8]) -> u32 {
