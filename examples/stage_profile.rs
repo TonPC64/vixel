@@ -179,6 +179,7 @@ fn main() {
             blurhash_components: None,
             strip_metadata: true,
             auto_orient: true,
+            ..Default::default()
         };
         row(
             "END-TO-END execute_sync",

@@ -347,6 +347,15 @@ impl FrameTransform {
                     width,
                     height,
                 } => filter::execute_extract(&buf, *left, *top, *width, *height)?,
+                Operation::Trim { threshold, color } => {
+                    filter::execute_trim(&buf, *threshold, *color)?
+                }
+                Operation::Extend {
+                    width,
+                    height,
+                    gravity,
+                    background,
+                } => filter::execute_extend(&buf, *width, *height, *gravity, *background),
                 Operation::Rotate { angle } => filter::execute_rotate(buf, *angle),
                 Operation::FlipHorizontal => {
                     filter::flip_horizontal_inplace(&mut buf);

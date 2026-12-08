@@ -36,6 +36,8 @@ webp-lossy = { version = "0.2", features = ["simd", "vp8l"] }
 moxcms = "0.7"
 jxl-oxide = { version = "0.12", default-features = false, features = ["moxcms"], optional = true }
 blurhash = "0.2"
+thumbhash = "0.1"
+color_quant = "1.1"
 resvg = { version = "0.50", default-features = false, features = ["text"], optional = true }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }

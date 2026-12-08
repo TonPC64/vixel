@@ -49,6 +49,7 @@ fn bench_engine(c: &mut Criterion) {
         blurhash_components: None,
         strip_metadata: true,
         auto_orient: true,
+        ..Default::default()
     };
 
     let mut group = c.benchmark_group("12mp_jpeg_to_300x200");
@@ -97,6 +98,7 @@ fn bench_engine(c: &mut Criterion) {
         blurhash_components: None,
         strip_metadata: true,
         auto_orient: true,
+        ..Default::default()
     };
 
     let mut alpha_group = c.benchmark_group("1080p_rgba_png_to_600w_webp");

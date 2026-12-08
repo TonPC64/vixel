@@ -14,11 +14,51 @@ pub fn execute_resize(
     gravity: Gravity,
     enlarge: bool,
 ) -> Result<PixelBuffer, AppError> {
+    execute_resize_with_background(src, width, height, scale, fit, gravity, enlarge, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_resize_with_background(
+    src: PixelBuffer,
+    width: Option<u32>,
+    height: Option<u32>,
+    scale: Option<f32>,
+    fit: FitMode,
+    gravity: Gravity,
+    enlarge: bool,
+    background: Option<[u8; 4]>,
+) -> Result<PixelBuffer, AppError> {
     let sw = src.width;
     let sh = src.height;
     if sw == 0 || sh == 0 {
         return Err(AppError::BadRequest(
             "invalid zero source dimensions".into(),
+        ));
+    }
+
+    if fit == FitMode::Pad
+        && scale.is_none()
+        && let (Some(tw), Some(th)) = (width.filter(|&w| w > 0), height.filter(|&h| h > 0))
+    {
+        let mut tw = tw;
+        let mut th = th;
+        if !enlarge {
+            tw = tw.min(sw);
+            th = th.min(sh);
+        }
+        let (inner_w, inner_h) = contain_dimensions(sw, sh, tw, th, enlarge);
+        let resized = execute_resize(
+            src,
+            Some(inner_w),
+            Some(inner_h),
+            None,
+            FitMode::Exact,
+            gravity,
+            enlarge,
+        )?;
+        let bg = background.unwrap_or([255, 255, 255, 255]);
+        return Ok(crate::engine::filter::execute_extend(
+            &resized, tw, th, gravity, bg,
         ));
     }
 
@@ -113,6 +153,13 @@ pub(crate) fn compute_non_smart_geometry(
             FitMode::Contain => {
                 let (out_w, out_h) = contain_dimensions(sw, sh, tw, th, enlarge);
                 Some((out_w, out_h, None))
+            }
+            FitMode::Pad => {
+                if !enlarge {
+                    tw = tw.min(sw);
+                    th = th.min(sh);
+                }
+                Some((tw.max(1), th.max(1), None))
             }
             FitMode::Exact => {
                 if !enlarge {

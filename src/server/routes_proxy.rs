@@ -1,6 +1,8 @@
 use crate::cache::key::{compute_cache_key, key_to_etag};
 use crate::config::WatermarkPreset;
-use crate::engine::ops::{FitMode, Gravity, Operation, OutputFormat, Rotation, TransformRequest};
+use crate::engine::ops::{
+    FitMode, Gravity, Operation, OutputFormat, Rotation, TransformRequest, parse_hex_rgba,
+};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::server::negotiate::{
@@ -136,6 +138,10 @@ pub fn parse_proxy_options(
                 fit = FitMode::Contain;
                 continue;
             }
+            "pad" | "letterbox" => {
+                fit = FitMode::Pad;
+                continue;
+            }
             "fill" | "crop" | "cover" => {
                 fit = FitMode::Cover;
                 continue;
@@ -171,6 +177,10 @@ pub fn parse_proxy_options(
             }
             "lossless" => {
                 req.lossless = true;
+                continue;
+            }
+            "pq" | "pngquant" | "quantize" => {
+                req.png_quantize = true;
                 continue;
             }
             "keepmeta" | "metadata" => {
@@ -218,6 +228,36 @@ pub fn parse_proxy_options(
             continue;
         }
 
+        // Trim margins: `trim` or `trim:<threshold>` (default 10)
+        if lower == "trim" || lower.starts_with("trim:") {
+            let threshold = if let Some(t_str) = lower.strip_prefix("trim:") {
+                t_str.parse::<u8>().map_err(|_| {
+                    AppError::BadRequest(format!("invalid trim threshold '{token}' (0..=255)"))
+                })?
+            } else {
+                10
+            };
+            post_ops.insert(
+                0,
+                Operation::Trim {
+                    threshold,
+                    color: None,
+                },
+            );
+            continue;
+        }
+
+        // Background color / alpha flattening: `bg:<hex>` (RRGGBB or RRGGBBAA)
+        if let Some(hex) = lower.strip_prefix("bg:") {
+            let rgba = parse_hex_rgba(hex).ok_or_else(|| {
+                AppError::BadRequest(format!(
+                    "invalid bg hex color '{token}' (expected RRGGBB or RRGGBBAA)"
+                ))
+            })?;
+            req.background = Some(rgba);
+            continue;
+        }
+
         // BlurHash with custom component grid: `blurhash:4x3` (1..=9)
         if let Some(bh_spec) = lower.strip_prefix("blurhash:") {
             let Some((xs, ys)) = bh_spec.split_once('x') else {
@@ -246,6 +286,26 @@ pub fn parse_proxy_options(
             && (1..=100).contains(&q)
         {
             req.quality = Some(q);
+            continue;
+        }
+
+        // Strict payload byte ceiling: `mb:<bytes>`
+        if let Some(mb_str) = lower.strip_prefix("mb:") {
+            let bytes = mb_str.parse::<usize>().map_err(|_| {
+                AppError::BadRequest(format!("invalid max_bytes '{token}' (expected mb:<bytes>)"))
+            })?;
+            req.max_bytes = Some(bytes.max(128));
+            continue;
+        }
+
+        // Perceptual auto-quality SSIM target: `aq:<0.75..0.99>`
+        if let Some(aq_str) = lower.strip_prefix("aq:") {
+            let ssim = aq_str.parse::<f32>().map_err(|_| {
+                AppError::BadRequest(format!(
+                    "invalid auto_quality '{token}' (expected aq:<0.75..0.99>)"
+                ))
+            })?;
+            req.auto_quality = Some(ssim.clamp(0.75, 0.99));
             continue;
         }
 

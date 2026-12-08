@@ -23,7 +23,7 @@ use crate::config::AppConfig;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::decode::sniff_header;
 use crate::engine::decode::{ImageMetadata, InputFormat, decode_pixels};
-use crate::engine::encode::encode_buffer_with_plan;
+use crate::engine::encode::encode_buffer_with_plan_options;
 use crate::engine::ops::{Operation, OutputFormat, ResolvedFormat, TransformRequest};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::engine::planner::build_plan;
@@ -367,6 +367,7 @@ pub(crate) fn resolve_target_format(
         OutputFormat::Gif => ResolvedFormat::Gif,
         OutputFormat::Tiff => ResolvedFormat::Tiff,
         OutputFormat::Blurhash => ResolvedFormat::Blurhash,
+        OutputFormat::Thumbhash => ResolvedFormat::Thumbhash,
     }
 }
 
@@ -463,6 +464,13 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
                 width,
                 height,
             } => filter::execute_extract(&buf, *left, *top, *width, *height)?,
+            Operation::Trim { threshold, color } => filter::execute_trim(&buf, *threshold, *color)?,
+            Operation::Extend {
+                width,
+                height,
+                gravity,
+                background,
+            } => filter::execute_extend(&buf, *width, *height, *gravity, *background),
             Operation::Resize {
                 width,
                 height,
@@ -470,7 +478,16 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
                 fit,
                 gravity,
                 enlarge,
-            } => resize::execute_resize(buf, *width, *height, *scale, *fit, *gravity, *enlarge)?,
+            } => resize::execute_resize_with_background(
+                buf,
+                *width,
+                *height,
+                *scale,
+                *fit,
+                *gravity,
+                *enlarge,
+                req.background,
+            )?,
             Operation::Rotate { angle } => filter::execute_rotate(buf, *angle),
             Operation::FlipHorizontal => {
                 filter::flip_horizontal_inplace(&mut buf);
@@ -533,6 +550,10 @@ pub(crate) fn run_pipeline_pixels_with_overlays(
         };
     }
 
+    if let Some(bg) = req.background {
+        filter::flatten_alpha_background(&mut buf, bg);
+    }
+
     Ok(buf)
 }
 
@@ -593,14 +614,7 @@ pub(crate) fn run_pipeline_sync_with_overlays(
         None
     };
 
-    let encoded = encode_buffer_with_plan(
-        buf,
-        plan.target_format,
-        plan.quality,
-        plan.lossless,
-        plan.blurhash_components,
-        preserved_meta.as_ref(),
-    )?;
+    let encoded = encode_with_budget_and_quality(buf, req, plan, preserved_meta.as_ref())?;
 
     Ok(TransformOutput {
         bytes: encoded,
@@ -608,4 +622,231 @@ pub(crate) fn run_pipeline_sync_with_overlays(
         width: final_w,
         height: final_h,
     })
+}
+
+fn is_lossy_adjustable(format: ResolvedFormat, lossless: bool, png_quantize: bool) -> bool {
+    match format {
+        ResolvedFormat::Jpeg | ResolvedFormat::Avif => true,
+        ResolvedFormat::Webp => !lossless,
+        ResolvedFormat::Png => !lossless && png_quantize,
+        _ => false,
+    }
+}
+
+fn encode_with_budget_and_quality(
+    buf: buffer::PixelBuffer,
+    req: &TransformRequest,
+    plan: &planner::ExecutionPlan,
+    metadata: Option<&color::EncodeMetadata>,
+) -> Result<Bytes, AppError> {
+    let adjustable = is_lossy_adjustable(plan.target_format, plan.lossless, plan.png_quantize);
+    if !adjustable || (req.max_bytes.is_none() && req.auto_quality.is_none()) {
+        return encode_buffer_with_plan_options(
+            buf,
+            plan.target_format,
+            plan.quality,
+            plan.lossless,
+            plan.png_quantize,
+            plan.blurhash_components,
+            metadata,
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let deadline = Some(Instant::now() + Duration::from_secs(5));
+    #[cfg(target_arch = "wasm32")]
+    let deadline: Option<()> = None;
+
+    let deadline_reached = |dl: Option<_>| -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(d) = dl {
+            return Instant::now() >= d;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = dl;
+        false
+    };
+
+    let mut best_q = plan.quality;
+    let mut best_bytes = encode_buffer_with_plan_options(
+        buf.clone(),
+        plan.target_format,
+        best_q,
+        plan.lossless,
+        plan.png_quantize,
+        plan.blurhash_components,
+        metadata,
+    )?;
+
+    if let Some(target_ssim) = req.auto_quality {
+        let target_ssim = target_ssim.clamp(0.75, 0.99);
+        let mut lo = 30u8;
+        let mut hi = best_q.max(30);
+        for _ in 0..4 {
+            if lo >= hi || deadline_reached(deadline) {
+                break;
+            }
+            let mid = lo + (hi - lo) / 2;
+            let cand = encode_buffer_with_plan_options(
+                buf.clone(),
+                plan.target_format,
+                mid,
+                plan.lossless,
+                plan.png_quantize,
+                plan.blurhash_components,
+                metadata,
+            )?;
+            let ssim = estimate_encoded_luma_ssim(&buf, &cand).unwrap_or(1.0);
+            if ssim >= target_ssim {
+                best_bytes = cand;
+                best_q = mid;
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+    }
+
+    if let Some(max_bytes) = req.max_bytes
+        && best_bytes.len() > max_bytes
+    {
+        let mut lo = 10u8;
+        let mut hi = best_q.saturating_sub(1).max(lo);
+        let mut smallest_bytes = best_bytes;
+        let mut best_fit: Option<Bytes> = None;
+
+        // Up to 4 additional passes (<= 5 total with initial encode)
+        for _ in 0..4 {
+            if lo > hi || deadline_reached(deadline) {
+                break;
+            }
+            let mid = lo + (hi - lo) / 2;
+            let cand = encode_buffer_with_plan_options(
+                buf.clone(),
+                plan.target_format,
+                mid,
+                plan.lossless,
+                plan.png_quantize,
+                plan.blurhash_components,
+                metadata,
+            )?;
+            if cand.len() < smallest_bytes.len() {
+                smallest_bytes = cand.clone();
+            }
+            if cand.len() <= max_bytes {
+                best_fit = Some(cand);
+                if mid == hi {
+                    break;
+                }
+                lo = mid + 1;
+            } else {
+                if mid == lo {
+                    break;
+                }
+                hi = mid - 1;
+            }
+        }
+        return Ok(best_fit.unwrap_or(smallest_bytes));
+    }
+
+    Ok(best_bytes)
+}
+
+fn estimate_encoded_luma_ssim(src: &buffer::PixelBuffer, encoded: &[u8]) -> Option<f32> {
+    let dec = image::load_from_memory(encoded).ok()?.to_luma8();
+    if dec.width() != src.width || dec.height() != src.height {
+        return None;
+    }
+    let bpp = src.layout.bytes_per_pixel();
+    let n = (src.width as usize).saturating_mul(src.height as usize);
+    if n == 0 {
+        return Some(1.0);
+    }
+    let step = (n / 4096).max(1);
+    let mut sum_x = 0.0f64;
+    let mut sum_y = 0.0f64;
+    let mut sum_xx = 0.0f64;
+    let mut sum_yy = 0.0f64;
+    let mut sum_xy = 0.0f64;
+    let mut count = 0.0f64;
+
+    let dec_raw = dec.as_raw();
+    for i in (0..n).step_by(step) {
+        let off = i * bpp;
+        let x = match src.layout {
+            buffer::ChannelLayout::L8 | buffer::ChannelLayout::La8 => f64::from(src.data[off]),
+            buffer::ChannelLayout::Rgb8 | buffer::ChannelLayout::Rgba8 => {
+                0.299 * f64::from(src.data[off])
+                    + 0.587 * f64::from(src.data[off + 1])
+                    + 0.114 * f64::from(src.data[off + 2])
+            }
+        };
+        let y = f64::from(dec_raw[i]);
+        sum_x += x;
+        sum_y += y;
+        sum_xx += x * x;
+        sum_yy += y * y;
+        sum_xy += x * y;
+        count += 1.0;
+    }
+
+    let ux = sum_x / count;
+    let uy = sum_y / count;
+    let vx = (sum_xx / count - ux * ux).max(0.0);
+    let vy = (sum_yy / count - uy * uy).max(0.0);
+    let cxy = sum_xy / count - ux * uy;
+    let c1 = (0.01f64 * 255.0).powi(2);
+    let c2 = (0.03f64 * 255.0).powi(2);
+    let ssim =
+        ((2.0 * ux * uy + c1) * (2.0 * cxy + c2)) / ((ux * ux + uy * uy + c1) * (vx + vy + c2));
+    Some(ssim.clamp(0.0, 1.0) as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cgroup::SystemResources;
+
+    #[test]
+    fn max_bytes_and_auto_quality_converge_within_budget() {
+        let mut data = vec![0u8; 256 * 256 * 3];
+        for (i, px) in data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            px[0] = ((i * 13) % 251) as u8;
+            px[1] = ((i * 29) % 251) as u8;
+            px[2] = ((i * 47) % 251) as u8;
+        }
+        let mut png_bytes = Vec::new();
+        use image::ImageEncoder as _;
+        image::codecs::png::PngEncoder::new(&mut png_bytes)
+            .write_image(&data, 256, 256, image::ExtendedColorType::Rgb8)
+            .unwrap();
+
+        let sys = SystemResources::detect();
+        let cfg = AppConfig::auto_tuned(&sys);
+        let engine = ImageEngine::new(&cfg);
+
+        // Tight max_bytes budget for JPEG (q95 is ~40 KB; binary search converges <= 25 KB)
+        let req = TransformRequest {
+            output_format: OutputFormat::Jpeg,
+            quality: Some(95),
+            max_bytes: Some(25_000),
+            ..Default::default()
+        };
+        let out = engine.execute_sync(&png_bytes, &req, None).unwrap();
+        assert!(
+            out.bytes.len() <= 25_000,
+            "expected <= 25000 bytes, got {}",
+            out.bytes.len()
+        );
+
+        // Perceptual auto_quality targeting
+        let aq_req = TransformRequest {
+            output_format: OutputFormat::Jpeg,
+            quality: Some(95),
+            auto_quality: Some(0.92),
+            ..Default::default()
+        };
+        let aq_out = engine.execute_sync(&png_bytes, &aq_req, None).unwrap();
+        assert!(!aq_out.bytes.is_empty());
+    }
 }
