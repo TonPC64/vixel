@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import MarkdownIt from "markdown-it";
 
-const guides = { cli: "CLI", server: "Server", wasm: "WASM" };
+const guides = { cli: "CLI", server: "Server", wasm: "WASM", releases: "Releases" };
 const repository = "https://github.com/TonPC64/vixel";
 const markdown = new MarkdownIt();
 
@@ -18,7 +18,7 @@ markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   const token = tokens[index];
   const href = token.attrGet("href");
   const guide = href.replace(`${repository}/blob/main/docs/`, "");
-  if (/^(cli|server|wasm)\.md(?:#|$)/.test(guide)) {
+  if (/^(cli|server|wasm|releases)\.md(?:#|$)/.test(guide)) {
     token.attrSet("href", guide.replace(".md", ".html"));
   } else if (href.startsWith("../")) {
     const path = href.slice(3);
