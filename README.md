@@ -5,6 +5,9 @@
 </p>
 
 [![CI](https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
+[![Clippy](https://img.shields.io/badge/clippy-strict%20(-D%20warnings)-blue.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-69.1%25-yellowgreen.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
+[![RustSec Audit](https://img.shields.io/badge/audit-RustSec-brightgreen.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
 [![Release](https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg)](https://github.com/TonPC64/vixel/releases)
 [![Crates.io](https://img.shields.io/crates/v/vixel.svg)](https://crates.io/crates/vixel)
 [![npm](https://img.shields.io/npm/v/%40tonpc64%2Fvixel-wasm.svg)](https://www.npmjs.com/package/@tonpc64/vixel-wasm)
