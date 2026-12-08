@@ -118,6 +118,7 @@ pub fn sniff_header(
         ));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     if crate::engine::avif::looks_like_avif(bytes) {
         let info = crate::engine::avif::sniff_avif_header(bytes)?;
         validate_dimensions(info.width, info.height, max_dimension, max_pixels)?;
@@ -435,6 +436,7 @@ pub fn decode_pixels(
         return Ok(buf);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     if meta.format == InputFormat::Encodable(ResolvedFormat::Avif) {
         return crate::engine::avif::decode_avif(bytes, meta.space, max_alloc_bytes);
     }
