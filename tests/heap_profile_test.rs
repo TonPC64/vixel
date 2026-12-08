@@ -133,3 +133,69 @@ fn test_streaming_png_decode_heap_ceiling() {
         stats.max_bytes
     );
 }
+
+/// Proves via `dhat` that resizing a 100-frame 256x256 animated GIF to 128x128 keeps peak heap
+/// at O(single frame) rather than O(100 frames) (~26 MiB).
+#[test]
+fn test_animated_gif_100_frames_heap_ceiling() {
+    let width = 256u16;
+    let height = 256u16;
+    let frames = 100usize;
+    let mut gif_bytes = Vec::with_capacity(512 * 1024);
+    {
+        let mut encoder = gif::Encoder::new(&mut gif_bytes, width, height, &[]).unwrap();
+        encoder.set_repeat(gif::Repeat::Infinite).unwrap();
+        let mut rgba = vec![0u8; width as usize * height as usize * 4];
+        for i in 0..frames {
+            for (j, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                px[0] = ((i + j) % 251) as u8;
+                px[1] = 120;
+                px[2] = 180;
+                px[3] = 255;
+            }
+            let mut frame = gif::Frame::from_rgba_speed(width, height, &mut rgba, 10);
+            frame.delay = 4;
+            frame.dispose = gif::DisposalMethod::Keep;
+            encoder.write_frame(&frame).unwrap();
+        }
+    }
+
+    let sys = SystemResources::detect();
+    let cfg = AppConfig::auto_tuned(&sys);
+    let engine = ImageEngine::new(&cfg);
+
+    let req = TransformRequest {
+        ops: vec![Operation::Resize {
+            width: Some(128),
+            height: Some(128),
+            scale: None,
+            fit: FitMode::Exact,
+            gravity: Gravity::Center,
+            enlarge: false,
+        }],
+        output_format: OutputFormat::Webp,
+        quality: Some(75),
+        lossless: false,
+        blurhash_components: None,
+        strip_metadata: true,
+        auto_orient: true,
+    };
+
+    let _guard = PROFILER_LOCK.lock().unwrap();
+    let _profiler = dhat::Profiler::builder().testing().build();
+
+    let out = engine.execute_sync(&gif_bytes, &req, None).unwrap();
+    assert_eq!((out.width, out.height), (128, 128));
+
+    let stats = dhat::HeapStats::get();
+    let ceiling_bytes = 3 * 1024 * 1024usize; // 3 MiB ceiling (vs ~26 MiB if all 100 frames buffered)
+    println!(
+        "100-frame 256x256 GIF -> 128x128 WebP peak live heap: {} KiB",
+        stats.max_bytes / 1024,
+    );
+    assert!(
+        stats.max_bytes < ceiling_bytes,
+        "peak live heap {} bytes exceeded 3 MiB ceiling (animation O(N) heap regression!)",
+        stats.max_bytes
+    );
+}

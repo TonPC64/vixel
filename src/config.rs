@@ -18,6 +18,9 @@ pub struct AppConfig {
     pub max_src_bytes: usize,
     pub max_src_dimension: u32,
     pub max_src_pixels: u64,
+    pub max_animation_frames: u32,
+    pub max_animation_pixels: u64,
+    pub animation_timeout_ms: u64,
     pub queue_timeout_ms: u64,
 
     // Content Negotiation & Encoding Defaults
@@ -173,6 +176,9 @@ impl AppConfig {
             max_src_bytes: 32 * 1024 * 1024, // 32 MiB
             max_src_dimension: 16_384,
             max_src_pixels: 100_000_000, // 100 MP
+            max_animation_frames: 250,
+            max_animation_pixels: 100_000_000, // 100 MP total across frames
+            animation_timeout_ms: 30_000,
             queue_timeout_ms: 30_000,
             auto_webp: true,
             auto_avif: false,

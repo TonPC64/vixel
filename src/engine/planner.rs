@@ -1,3 +1,5 @@
+#[cfg(feature = "jxl")]
+use crate::engine::decode::JXL_DECODE_BYTES_PER_PIXEL;
 use crate::engine::decode::{HEIF_DECODE_BYTES_PER_PIXEL, ImageMetadata, InputFormat};
 use crate::engine::ops::{FitMode, Gravity, Operation, ResolvedFormat, TransformRequest};
 use crate::engine::resize::contain_dimensions;
@@ -174,12 +176,29 @@ pub fn build_plan(
     };
 
     let bpp = (meta.channels.max(1) as u64).min(4);
-    let (decode_bpp, resize_bpp) = if meta.format.is_heif() {
-        (HEIF_DECODE_BYTES_PER_PIXEL, 4)
-    } else {
-        (bpp, bpp.max(3))
-    };
-    let src_buf_bytes = if let Some(stream) = png_stream_resize {
+    let (decode_bpp, resize_bpp) =
+        if meta.format.is_heif() || meta.format == InputFormat::Encodable(ResolvedFormat::Avif) {
+            (HEIF_DECODE_BYTES_PER_PIXEL, 4)
+        } else if meta.format == InputFormat::Jxl {
+            #[cfg(feature = "jxl")]
+            {
+                (JXL_DECODE_BYTES_PER_PIXEL, 4)
+            }
+            #[cfg(not(feature = "jxl"))]
+            {
+                (bpp, bpp.max(3))
+            }
+        } else {
+            (bpp, bpp.max(3))
+        };
+    let src_buf_bytes = if meta.frame_count > 1
+        && matches!(
+            negotiated_format,
+            ResolvedFormat::Gif | ResolvedFormat::Webp
+        ) {
+        // Animated pipeline keeps 1 RGBA canvas + optional DisposePrevious backup (2 * src_w * src_h * 4).
+        (meta.width as u64) * (meta.height as u64) * 8
+    } else if let Some(stream) = png_stream_resize {
         // Streaming PNG decode allocates one scanline + compact horizontal/vertical f32 ring buffers.
         u64::from(meta.width) * decode_bpp + u64::from(stream.dst_w) * 160
     } else {
@@ -278,6 +297,7 @@ mod tests {
             orientation: 6, // 90° CW -> oriented is 4000x6000
             space: "srgb",
             png_interlaced: false,
+            frame_count: 1,
         };
         let req = TransformRequest {
             ops: vec![Operation::Resize {
@@ -314,6 +334,7 @@ mod tests {
             orientation: 1,
             space: "srgb",
             png_interlaced: false,
+            frame_count: 1,
         };
         let req = TransformRequest {
             ops: vec![
@@ -349,6 +370,7 @@ mod tests {
             orientation: 1,
             space: "srgb",
             png_interlaced: false,
+            frame_count: 1,
         };
         let req = TransformRequest {
             output_format: OutputFormat::Blurhash,
@@ -382,6 +404,7 @@ mod tests {
             orientation: 1,
             space: "srgb",
             png_interlaced: false,
+            frame_count: 1,
         };
         let stream_plan = build_plan(&non_interlaced, &resize_req, ResolvedFormat::Png, 82);
         assert!(stream_plan.png_stream_resize.is_some());

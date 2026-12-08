@@ -14,15 +14,20 @@ keywords = ["image", "proxy", "resize", "webp", "avif"]
 categories = ["multimedia::images", "web-programming::http-server", "command-line-utilities"]
 
 [features]
-default = ["svg"]
+default = ["svg", "jxl"]
 svg = ["dep:resvg", "dep:tiny-skia", "dep:flate2"]
+jxl = ["dep:jxl-oxide"]
 
 [dependencies]
 # Pure-Rust Image Engine (SIMD + Shrink-on-Decode)
 bytes = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico"] }
 png = "0.18"
+gif = "0.14"
+image-webp = "0.2"
 heifer = { version = "0.10.2", default-features = false }
+avif-parse = "1.4"
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
 libjpeg-turbo-rs = "0.10"
 zune-jpeg = "0.4"
 zune-core = "0.4"
@@ -31,6 +36,7 @@ kamadak-exif = "0.5"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 webp-lossy = { version = "0.2", features = ["simd", "vp8l"] }
 moxcms = "0.7"
+jxl-oxide = { version = "0.12", default-features = false, features = ["moxcms"], optional = true }
 blurhash = "0.2"
 resvg = { version = "0.50", default-features = false, features = ["text"], optional = true }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
