@@ -365,5 +365,37 @@ mod tests {
 
         let (l1_h, l2_h, m, _sz) = layer1.stats();
         assert_eq!((l1_h, l2_h, m), (1, 0, 1));
+
+        // Corrupt L2 file falls back to miss + concurrent singleflight coalescing + missing S3 cfg error
+        let bad_key = "deadbeef000011112222333344445555".to_string();
+        std::fs::create_dir_all(dir.path().join("de")).unwrap();
+        std::fs::write(dir.path().join(format_l2_path("", &bad_key)), b"BAD").unwrap();
+        let (c1, c2) = tokio::join!(
+            layer2.get_or_compute(bad_key.clone(), false, || async {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                Ok(TransformOutput {
+                    bytes: bytes::Bytes::from_static(b"COAL"),
+                    format: ResolvedFormat::Png,
+                    width: 2,
+                    height: 2,
+                })
+            }),
+            layer2.get_or_compute(bad_key, false, || async {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                Ok(TransformOutput {
+                    bytes: bytes::Bytes::from_static(b"COAL"),
+                    format: ResolvedFormat::Png,
+                    width: 2,
+                    height: 2,
+                })
+            }),
+        );
+        assert_eq!(c1.unwrap().0.bytes.as_ref(), b"COAL");
+        assert_eq!(c2.unwrap().0.bytes.as_ref(), b"COAL");
+
+        let mut s3_err_cfg = cfg;
+        s3_err_cfg.l2_cache.backend = L2Backend::S3;
+        s3_err_cfg.s3 = None;
+        assert!(TieredCache::new(&s3_err_cfg).is_err());
     }
 }

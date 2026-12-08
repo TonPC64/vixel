@@ -755,6 +755,7 @@ async fn test_all_rest_transform_and_system_endpoints() {
         .unwrap()
         .clone();
     let get_304 = wm_app
+        .clone()
         .oneshot(
             Request::get(format!(
                 "/resize?url=http://{addr}/pic.jpg&width=80&height=60&type=webp"
@@ -766,4 +767,13 @@ async fn test_all_rest_transform_and_system_endpoints() {
         .await
         .unwrap();
     assert_eq!(get_304.status(), StatusCode::NOT_MODIFIED);
+
+    let metrics_resp = wm_app
+        .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        metrics_resp.status() == StatusCode::OK
+            || metrics_resp.status() == StatusCode::SERVICE_UNAVAILABLE
+    );
 }

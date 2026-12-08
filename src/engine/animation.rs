@@ -1046,5 +1046,109 @@ mod tests {
             )
             .unwrap();
         assert_eq!(jpg_out.format, ResolvedFormat::Jpeg);
+
+        // Finite loop_count GIF + FrameSink invalid format + resolve_animated_output_format fallbacks
+        assert!(FrameSink::new(ResolvedFormat::Png, 10, 10, 0, 80, false).is_err());
+        assert!(FrameSink::new(ResolvedFormat::Gif, 10, 10, 3, 80, false).is_ok());
+        assert_eq!(
+            resolve_animated_output_format(OutputFormat::Auto, None, ResolvedFormat::Webp),
+            ResolvedFormat::Webp
+        );
+        assert_eq!(
+            resolve_animated_output_format(OutputFormat::Auto, None, ResolvedFormat::Png),
+            ResolvedFormat::Gif
+        );
+        assert!(extract_webp_frame_payload(b"not-webp").is_err());
+
+        // Pre-resolved overlay + unresolved overlay error + timeout error
+        let mut finite_gif = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut finite_gif, 12, 12, &[]).unwrap();
+            enc.set_repeat(gif::Repeat::Finite(2)).unwrap();
+            for _ in 0..2 {
+                let mut px = vec![120u8; 12 * 12 * 4];
+                let mut f = gif::Frame::from_rgba_speed(12, 12, &mut px, 10);
+                f.delay = 2;
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        let mut overlays = OverlayMap::new();
+        overlays.insert(
+            "badge".into(),
+            std::sync::Arc::new(PixelBuffer::new(
+                4,
+                4,
+                ChannelLayout::Rgba8,
+                vec![255u8; 64],
+            )),
+        );
+        let ov_req = TransformRequest {
+            ops: vec![Operation::WatermarkImage {
+                source: "badge".into(),
+                opacity: 0.5,
+                gravity: Gravity::Center,
+                scale: 0.3,
+                x_offset: 0,
+                y_offset: 0,
+                x_offset_pct: 0.0,
+                y_offset_pct: 0.0,
+            }],
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        let meta_finite =
+            crate::engine::decode::sniff_header(&finite_gif, 1024, 1_000_000).unwrap();
+        let plan_finite =
+            crate::engine::planner::build_plan(&meta_finite, &ov_req, ResolvedFormat::Gif, 80);
+        assert!(
+            process_animated(
+                &finite_gif,
+                &meta_finite,
+                &ov_req,
+                &plan_finite,
+                1024 * 1024,
+                &overlays,
+                Duration::from_secs(5),
+            )
+            .is_ok()
+        );
+        assert!(
+            process_animated(
+                &finite_gif,
+                &meta_finite,
+                &ov_req,
+                &plan_finite,
+                1024 * 1024,
+                &overlays,
+                Duration::from_nanos(1),
+            )
+            .is_err()
+        );
+        let bad_ov_req = TransformRequest {
+            ops: vec![Operation::WatermarkImage {
+                source: "missing".into(),
+                opacity: 0.5,
+                gravity: Gravity::Center,
+                scale: 0.3,
+                x_offset: 0,
+                y_offset: 0,
+                x_offset_pct: 0.0,
+                y_offset_pct: 0.0,
+            }],
+            output_format: OutputFormat::Gif,
+            ..Default::default()
+        };
+        assert!(
+            process_animated(
+                &finite_gif,
+                &meta_finite,
+                &bad_ov_req,
+                &plan_finite,
+                1024 * 1024,
+                &overlays,
+                Duration::from_secs(5),
+            )
+            .is_err()
+        );
     }
 }
