@@ -886,5 +886,10 @@ mod tests {
             decode_pixels(&[], &heif_meta, None, 10),
             Err(AppError::ImageBomb(_))
         ));
+
+        // validate_dimensions 0x0 error + decode_jpeg_simd truncated ExhaustedData
+        assert!(validate_dimensions(0, 10, 100, 1000).is_err());
+        let trunc_jpg = &luma_jpg[..20.min(luma_jpg.len())];
+        assert!(decode_jpeg_simd(trunc_jpg, true).is_err());
     }
 }

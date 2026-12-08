@@ -405,6 +405,17 @@ hmac_keys = ["h1"]
             std::env::set_var("VIXEL_MAX_SRC_MB", "10");
             std::env::set_var("VIXEL_HMAC_KEYS", "k1, k2");
             std::env::set_var("VIXEL_ALLOW_UNSIGNED", "true");
+            std::env::set_var("VIXEL_API_KEYS", "api1");
+            std::env::set_var("VIXEL_ALLOWED_HOSTS", "a.com, b.com");
+            std::env::set_var("VIXEL_ALLOW_PRIVATE_IPS", "true");
+            std::env::set_var("VIXEL_AUTO_WEBP", "false");
+            std::env::set_var("VIXEL_AUTO_AVIF", "true");
+            std::env::set_var("VIXEL_FS_ROOT", "/tmp");
+            std::env::set_var("VIXEL_SVG_FONTS_DIR", "/tmp");
+            std::env::set_var("VIXEL_L2_BACKEND", "disk");
+            std::env::set_var("VIXEL_L2_DISK_DIR", "/tmp/vixel-l2");
+            std::env::set_var("VIXEL_REDIS_URL", "redis://127.0.0.1:6379");
+            std::env::set_var("VIXEL_S3_BUCKET", "my-bucket");
         }
         let env_cfg = AppConfig::load(None, &sys).unwrap();
         assert_eq!(env_cfg.workers, 5);
@@ -414,6 +425,13 @@ hmac_keys = ["h1"]
         assert_eq!(env_cfg.max_src_bytes, 10 * 1024 * 1024);
         assert_eq!(env_cfg.hmac_keys, vec!["k1", "k2"]);
         assert!(env_cfg.allow_unsigned);
+        assert_eq!(env_cfg.api_keys, vec!["api1"]);
+        assert_eq!(env_cfg.allowed_hosts, vec!["a.com", "b.com"]);
+        assert!(env_cfg.allow_private_ips);
+        assert!(!env_cfg.auto_webp);
+        assert!(env_cfg.auto_avif);
+        assert_eq!(env_cfg.l2_cache.backend, L2Backend::Disk);
+        assert!(env_cfg.s3.is_some());
         assert!(AppConfig::load(Some(&dir.path().join("missing.toml")), &sys).is_err());
         let bad_toml = dir.path().join("bad.toml");
         std::fs::write(&bad_toml, "not = [valid").unwrap();
@@ -427,6 +445,17 @@ hmac_keys = ["h1"]
                 "VIXEL_MAX_SRC_MB",
                 "VIXEL_HMAC_KEYS",
                 "VIXEL_ALLOW_UNSIGNED",
+                "VIXEL_API_KEYS",
+                "VIXEL_ALLOWED_HOSTS",
+                "VIXEL_ALLOW_PRIVATE_IPS",
+                "VIXEL_AUTO_WEBP",
+                "VIXEL_AUTO_AVIF",
+                "VIXEL_FS_ROOT",
+                "VIXEL_SVG_FONTS_DIR",
+                "VIXEL_L2_BACKEND",
+                "VIXEL_L2_DISK_DIR",
+                "VIXEL_REDIS_URL",
+                "VIXEL_S3_BUCKET",
             ] {
                 std::env::remove_var(k);
             }

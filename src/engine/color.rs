@@ -861,6 +861,44 @@ mod tests {
         ] {
             assert_eq!(inspect_color_and_metadata(&[], fmt, false).space, "srgb");
         }
+
+        // PNG with cICP chunk (Display P3) + multi-chunk JPEG ICC_PROFILE
+        let mut png_raw = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_raw, 2, 2);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[100u8; 16]).unwrap();
+        }
+        let cicp_data = [12u8, 13, 0, 1];
+        let mut png_cicp = png_raw[..33].to_vec();
+        png_cicp.extend_from_slice(&(cicp_data.len() as u32).to_be_bytes());
+        png_cicp.extend_from_slice(b"cICP");
+        png_cicp.extend_from_slice(&cicp_data);
+        png_cicp.extend_from_slice(&crc32_chunk(b"cICP", &cicp_data).to_be_bytes());
+        png_cicp.extend_from_slice(&png_raw[33..]);
+        let cicp_info =
+            inspect_color_and_metadata(&png_cicp, crate::engine::ops::ResolvedFormat::Png, false);
+        assert_eq!(cicp_info.space, "p3");
+        assert!(cicp_info.cicp.is_some());
+
+        let p3_icc = ColorProfile::new_display_p3().encode().unwrap();
+        let mid = p3_icc.len() / 2;
+        let mut multi_jpg = vec![0xFF, 0xD8];
+        for (seq, slice) in [(1u8, &p3_icc[..mid]), (2u8, &p3_icc[mid..])] {
+            let mut seg = b"ICC_PROFILE\0".to_vec();
+            seg.push(seq);
+            seg.push(2);
+            seg.extend_from_slice(slice);
+            multi_jpg.extend_from_slice(&[0xFF, 0xE2]);
+            multi_jpg.extend_from_slice(&((seg.len() + 2) as u16).to_be_bytes());
+            multi_jpg.extend_from_slice(&seg);
+        }
+        multi_jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9]);
+        let multi_info =
+            inspect_color_and_metadata(&multi_jpg, crate::engine::ops::ResolvedFormat::Jpeg, false);
+        assert_eq!(multi_info.space, "p3");
     }
 
     fn crc32_chunk(tag: &[u8; 4], data: &[u8]) -> u32 {

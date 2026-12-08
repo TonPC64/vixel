@@ -68,6 +68,8 @@ jobs:
   coverage:
     name: Code Coverage (llvm-cov)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - name: Install nasm
@@ -84,8 +86,36 @@ jobs:
         run: |
           echo "### Unit & Integration Test Coverage" >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
-          cargo llvm-cov --lib --test api_proxy_test --test api_rest_test --test security_ssrf_test --test cli_test --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
+          cargo llvm-cov --lib --test api_proxy_test --test api_rest_test --test security_ssrf_test --test cli_test --summary-only | tee cov.txt | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish coverage badge JSON to badges branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          cov=$(awk '/^TOTAL / { gsub(/%/, "", $10); printf "%.1f", $10 }' cov.txt)
+          color=$(awk -v c="$cov" 'BEGIN {
+            if (c >= 90) print "brightgreen";
+            else if (c >= 80) print "green";
+            else if (c >= 70) print "yellowgreen";
+            else if (c >= 60) print "yellow";
+            else print "orange";
+          }')
+          tmp=$(mktemp -d)
+          printf '{"schemaVersion":1,"label":"coverage","message":"%s%%","color":"%s"}\n' "$cov" "$color" > "$tmp/coverage.json"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch origin badges
+            git worktree add "$tmp/repo" origin/badges
+          else
+            git worktree add --orphan -b badges "$tmp/repo"
+          fi
+          cp "$tmp/coverage.json" "$tmp/repo/coverage.json"
+          cd "$tmp/repo"
+          git add coverage.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(badges): update coverage badge to ${cov}%"
+            git push origin HEAD:refs/heads/badges
+          fi
 
   security-audit:
     name: Dependency Security Audit (RustSec)

@@ -1066,5 +1066,67 @@ mod tests {
                 .bytes
                 .is_empty()
         );
+
+        // Zero-op passthrough fast path
+        let passthrough_req = TransformRequest {
+            strip_metadata: false,
+            ..Default::default()
+        };
+        let pt = engine
+            .execute(Bytes::from(raw_png.clone()), passthrough_req, None)
+            .await
+            .unwrap();
+        assert_eq!(pt.bytes.as_ref(), raw_png.as_slice());
+
+        // Pre-resolved watermark overlay + unresolved overlay error
+        let mut overlays = OverlayMap::new();
+        overlays.insert(
+            "ov1".into(),
+            std::sync::Arc::new(buffer::PixelBuffer::new(
+                4,
+                4,
+                buffer::ChannelLayout::Rgba8,
+                vec![255u8; 64],
+            )),
+        );
+        let ov_req = TransformRequest {
+            ops: vec![Operation::WatermarkImage {
+                source: "ov1".into(),
+                opacity: 0.5,
+                gravity: crate::engine::ops::Gravity::Center,
+                scale: 0.25,
+                x_offset: 0,
+                y_offset: 0,
+                x_offset_pct: 0.0,
+                y_offset_pct: 0.0,
+            }],
+            output_format: OutputFormat::Png,
+            ..Default::default()
+        };
+        assert!(
+            engine
+                .execute_with_overlays(Bytes::from(raw_png.clone()), ov_req, None, overlays.clone())
+                .await
+                .is_ok()
+        );
+        let bad_ov = TransformRequest {
+            ops: vec![Operation::WatermarkImage {
+                source: "missing".into(),
+                opacity: 0.5,
+                gravity: crate::engine::ops::Gravity::Center,
+                scale: 0.25,
+                x_offset: 0,
+                y_offset: 0,
+                x_offset_pct: 0.0,
+                y_offset_pct: 0.0,
+            }],
+            ..Default::default()
+        };
+        assert!(
+            engine
+                .execute_with_overlays(Bytes::from(raw_png), bad_ov, None, overlays)
+                .await
+                .is_err()
+        );
     }
 }

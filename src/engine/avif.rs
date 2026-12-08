@@ -396,8 +396,19 @@ mod tests {
         let buf_full = decode_avif(&encoded_rgb_full.avif_file, "srgb", 8 * 1024 * 1024).unwrap();
         assert_eq!(buf_full.layout, ChannelLayout::Rgb8);
 
+        // 10-bit RGBA AVIF decode (exercises 10-bit alpha read_sample_u8) + corrupt OBU errors
+        let encoded_10_rgba = ravif::Encoder::new()
+            .with_quality(80.0)
+            .with_speed(8)
+            .with_bit_depth(ravif::BitDepth::Ten)
+            .encode_rgba(ravif::Img::new(&rgba_pixels, w, h))
+            .unwrap();
+        let buf_10_rgba = decode_avif(&encoded_10_rgba.avif_file, "srgb", 8 * 1024 * 1024).unwrap();
+        assert_eq!(buf_10_rgba.layout, ChannelLayout::Rgba8);
+
         assert!(sniff_avif_header(b"not-avif").is_err());
         assert!(decode_avif(b"not-avif", "srgb", 1024 * 1024).is_err());
         assert!(decode_av1_picture(&[], 1024).is_err());
+        assert!(decode_av1_picture(&[0xFF, 0x00, 0x01, 0x02], 1024).is_err());
     }
 }
