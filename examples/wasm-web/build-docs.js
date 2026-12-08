@@ -80,8 +80,6 @@ for (const [mode, label] of Object.entries(guides)) {
     <style>
       body.api-page { overflow-x: clip; }
       .api-shell {
-        width: calc(100% - 40px);
-        max-width: 1440px;
         margin: 18px auto 40px;
         border: 1px solid var(--glass-edge);
         border-radius: var(--radius-lg);
