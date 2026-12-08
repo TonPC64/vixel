@@ -291,7 +291,7 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
 
     // 6. Fresh server instance with empty L1 recovers entry from L2 Disk cache (`HIT-L2`)
     tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-    let state2 = AppState::new(cfg, sys, None).unwrap();
+    let state2 = AppState::new(cfg, sys.clone(), None).unwrap();
     let app2 = build_router(state2);
     let resp_l2 = app2
         .clone()
@@ -323,6 +323,7 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
     assert_eq!(resp_local.status(), StatusCode::OK);
 
     let resp_bypass = app2
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(&uri)
@@ -335,4 +336,72 @@ async fn test_signed_proxy_webp_negotiation_etag_and_tiered_cache() {
         .unwrap();
     assert_eq!(resp_bypass.status(), StatusCode::OK);
     assert_eq!(resp_bypass.headers().get("x-vixel-cache").unwrap(), "MISS");
+
+    // 8. v0.9.0: /healthz, /readyz, named presets + presets_only, and fallback_image
+    assert_eq!(
+        app2.clone()
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        app2.oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    let mut v090_cfg = AppConfig::auto_tuned(&sys);
+    v090_cfg.allow_unsigned = true;
+    v090_cfg.fs_root = Some(tmp_fs.path().to_path_buf());
+    v090_cfg.presets_only = true;
+    v090_cfg
+        .presets
+        .insert("avatar".into(), "64x64,smart,webp,q80".into());
+    v090_cfg.fallback_image = Some("fs:///badge.png".into());
+    v090_cfg.fallback_cache_ttl_secs = 45;
+    let v090_app = build_router(AppState::new(v090_cfg, sys, None).unwrap());
+
+    // Ad-hoc options rejected when presets_only = true
+    let adhoc_resp = v090_app
+        .clone()
+        .oneshot(
+            Request::get("/px/unsafe/100x100/fs:///hero.jpg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(adhoc_resp.status(), StatusCode::FORBIDDEN);
+
+    // Named preset succeeds
+    let preset_resp = v090_app
+        .clone()
+        .oneshot(
+            Request::get("/px/unsafe/preset:avatar/fs:///hero.jpg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preset_resp.status(), StatusCode::OK);
+
+    // Missing upstream file triggers fallback_image with short Cache-Control and X-Vixel-Fallback: 1
+    let fb_resp = v090_app
+        .oneshot(
+            Request::get("/px/unsafe/preset:avatar/fs:///does-not-exist.jpg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fb_resp.status(), StatusCode::OK);
+    assert_eq!(fb_resp.headers().get("x-vixel-fallback").unwrap(), "1");
+    assert_eq!(
+        fb_resp.headers().get(header::CACHE_CONTROL).unwrap(),
+        "public, max-age=45"
+    );
 }

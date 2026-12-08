@@ -249,4 +249,12 @@ fn test_vixel_server_cli_doctor_and_sign() {
         "bench failed: {}",
         String::from_utf8_lossy(&bench.stderr)
     );
+
+    // `vixel-server config validate`
+    let validate = Command::new(server_bin)
+        .args(["config", "validate"])
+        .output()
+        .unwrap();
+    assert!(validate.status.success());
+    assert!(String::from_utf8_lossy(&validate.stdout).contains("config ok"));
 }

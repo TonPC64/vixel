@@ -7,6 +7,10 @@ use crate::config::AppConfig;
 use crate::error::AppError;
 use crate::source::fs::FsSource;
 use crate::source::http::HttpSource;
+#[cfg(feature = "azblob")]
+use crate::source::storage::AzblobSource;
+#[cfg(feature = "gcs")]
+use crate::source::storage::GcsSource;
 use crate::source::storage::StorageSource;
 use bytes::Bytes;
 
@@ -14,8 +18,22 @@ use bytes::Bytes;
 pub enum SourceRef {
     RemoteUrl(String),
     LocalFile(String),
-    S3 { bucket: Option<String>, key: String },
-    InlineBytes { bytes: Bytes, blake3_hex: String },
+    S3 {
+        bucket: Option<String>,
+        key: String,
+    },
+    Gcs {
+        bucket: Option<String>,
+        key: String,
+    },
+    Azblob {
+        container: Option<String>,
+        key: String,
+    },
+    InlineBytes {
+        bytes: Bytes,
+        blake3_hex: String,
+    },
 }
 
 impl SourceRef {
@@ -39,6 +57,20 @@ impl SourceRef {
                     key.trim_start_matches('/')
                 )
             }
+            Self::Gcs { bucket, key } => {
+                format!(
+                    "gs:{}/{}",
+                    bucket.as_deref().unwrap_or("_default"),
+                    key.trim_start_matches('/')
+                )
+            }
+            Self::Azblob { container, key } => {
+                format!(
+                    "azblob:{}/{}",
+                    container.as_deref().unwrap_or("_default"),
+                    key.trim_start_matches('/')
+                )
+            }
             Self::InlineBytes { blake3_hex, .. } => format!("body:{blake3_hex}"),
         }
     }
@@ -49,6 +81,10 @@ pub struct SourceResolver {
     http: HttpSource,
     fs: Option<FsSource>,
     storage: Option<StorageSource>,
+    #[cfg(feature = "gcs")]
+    gcs: Option<GcsSource>,
+    #[cfg(feature = "azblob")]
+    azblob: Option<AzblobSource>,
     max_src_bytes: usize,
 }
 
@@ -63,10 +99,24 @@ impl SourceResolver {
             Some(ref s3_cfg) => Some(StorageSource::new(s3_cfg, cfg.max_src_bytes)?),
             None => None,
         };
+        #[cfg(feature = "gcs")]
+        let gcs = match cfg.gcs {
+            Some(ref gcs_cfg) => Some(GcsSource::new(gcs_cfg, cfg.max_src_bytes)?),
+            None => None,
+        };
+        #[cfg(feature = "azblob")]
+        let azblob = match cfg.azblob {
+            Some(ref az_cfg) => Some(AzblobSource::new(az_cfg, cfg.max_src_bytes)?),
+            None => None,
+        };
         Ok(Self {
             http,
             fs,
             storage,
+            #[cfg(feature = "gcs")]
+            gcs,
+            #[cfg(feature = "azblob")]
+            azblob,
             max_src_bytes: cfg.max_src_bytes,
         })
     }
@@ -107,6 +157,38 @@ impl SourceResolver {
             ));
         }
 
+        if let Some(rest) = raw
+            .strip_prefix("gs://")
+            .or_else(|| raw.strip_prefix("gs:/"))
+        {
+            let rest = rest.trim_start_matches('/');
+            if let Some((bucket, key)) = rest.split_once('/') {
+                return Ok(SourceRef::Gcs {
+                    bucket: Some(bucket.to_string()),
+                    key: key.to_string(),
+                });
+            }
+            return Err(AppError::BadRequest(
+                "gs:// proxy target must be gs://<bucket>/<key>".into(),
+            ));
+        }
+
+        if let Some(rest) = raw
+            .strip_prefix("azblob://")
+            .or_else(|| raw.strip_prefix("azblob:/"))
+        {
+            let rest = rest.trim_start_matches('/');
+            if let Some((container, key)) = rest.split_once('/') {
+                return Ok(SourceRef::Azblob {
+                    container: Some(container.to_string()),
+                    key: key.to_string(),
+                });
+            }
+            return Err(AppError::BadRequest(
+                "azblob:// proxy target must be azblob://<container>/<key>".into(),
+            ));
+        }
+
         // Normalize `https:/example.com` or `http:/example.com` when reverse proxies merge `//` -> `/`
         let normalized_url = if let Some(rest) = raw.strip_prefix("https://") {
             format!("https://{rest}")
@@ -143,6 +225,38 @@ impl SourceResolver {
                     AppError::Forbidden("S3 object storage source is not configured".into())
                 })?;
                 st.fetch(bucket.as_deref(), key).await
+            }
+            SourceRef::Gcs { bucket, key } => {
+                #[cfg(feature = "gcs")]
+                {
+                    let gcs = self.gcs.as_ref().ok_or_else(|| {
+                        AppError::Forbidden("GCS object storage source is not configured".into())
+                    })?;
+                    gcs.fetch(bucket.as_deref(), key).await
+                }
+                #[cfg(not(feature = "gcs"))]
+                {
+                    let _ = (bucket, key);
+                    Err(AppError::UnsupportedFormat(
+                        "GCS support is disabled in this build".into(),
+                    ))
+                }
+            }
+            SourceRef::Azblob { container, key } => {
+                #[cfg(feature = "azblob")]
+                {
+                    let az = self.azblob.as_ref().ok_or_else(|| {
+                        AppError::Forbidden("Azure Blob storage source is not configured".into())
+                    })?;
+                    az.fetch(container.as_deref(), key).await
+                }
+                #[cfg(not(feature = "azblob"))]
+                {
+                    let _ = (container, key);
+                    Err(AppError::UnsupportedFormat(
+                        "Azure Blob support is disabled in this build".into(),
+                    ))
+                }
             }
             SourceRef::InlineBytes { bytes, .. } => Ok(bytes.clone()),
         }
@@ -211,6 +325,36 @@ mod tests {
         assert_eq!(
             SourceRef::LocalFile("/a/b.png".into()).canonical_id(),
             "fs:a/b.png"
+        );
+        assert!(matches!(
+            resolver.parse_proxy_target("gs://my-gcs/pic.jpg"),
+            Ok(SourceRef::Gcs { bucket: Some(ref b), ref key }) if b == "my-gcs" && key == "pic.jpg"
+        ));
+        assert!(matches!(
+            resolver.parse_proxy_target("azblob://my-az/pic.png"),
+            Ok(SourceRef::Azblob { container: Some(ref c), ref key }) if c == "my-az" && key == "pic.png"
+        ));
+        assert!(resolver.parse_proxy_target("gs://onlybucket").is_err());
+        assert!(
+            resolver
+                .parse_proxy_target("azblob://onlycontainer")
+                .is_err()
+        );
+        assert_eq!(
+            SourceRef::Gcs {
+                bucket: Some("b".into()),
+                key: "/k.png".into()
+            }
+            .canonical_id(),
+            "gs:b/k.png"
+        );
+        assert_eq!(
+            SourceRef::Azblob {
+                container: Some("c".into()),
+                key: "/k.png".into()
+            }
+            .canonical_id(),
+            "azblob:c/k.png"
         );
         assert_eq!(resolver.max_src_bytes(), cfg.max_src_bytes);
     }

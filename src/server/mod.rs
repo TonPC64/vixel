@@ -100,6 +100,42 @@ impl AppState {
         Ok(overlays)
     }
 
+    async fn fetch_configured_asset(
+        &self,
+        asset: &str,
+        label: &str,
+    ) -> Result<bytes::Bytes, AppError> {
+        if asset.starts_with("http://")
+            || asset.starts_with("https://")
+            || asset.starts_with("http:/")
+            || asset.starts_with("https:/")
+            || asset.starts_with("s3:/")
+            || asset.starts_with("gs:/")
+            || asset.starts_with("azblob:/")
+            || asset.starts_with("fs:/")
+        {
+            let src_ref = self.sources.parse_proxy_target(asset)?;
+            return self.sources.fetch(&src_ref).await;
+        }
+        let raw = tokio::fs::read(asset).await.map_err(|e| {
+            AppError::NotFound(format!("failed to read {label} file '{asset}': {e}"))
+        })?;
+        if raw.len() > self.sources.max_src_bytes() {
+            return Err(AppError::PayloadTooLarge(format!(
+                "{label} file exceeds max_src_bytes"
+            )));
+        }
+        Ok(bytes::Bytes::from(raw))
+    }
+
+    /// Fetches the configured `fallback_image` bytes if configured.
+    pub async fn fetch_fallback_bytes(&self) -> Option<bytes::Bytes> {
+        let path_or_uri = self.config.fallback_image.as_deref()?;
+        self.fetch_configured_asset(path_or_uri, "fallback")
+            .await
+            .ok()
+    }
+
     async fn fetch_watermark_source(&self, source: &str) -> Result<bytes::Bytes, AppError> {
         if let Some(rest) = source.strip_prefix("preset:") {
             let (preset_name, expected_src) = rest.split_once(':').ok_or_else(|| {
@@ -113,27 +149,9 @@ impl AppState {
                     "watermark preset source mismatch".into(),
                 ));
             }
-            if expected_src.starts_with("http://")
-                || expected_src.starts_with("https://")
-                || expected_src.starts_with("http:/")
-                || expected_src.starts_with("https:/")
-                || expected_src.starts_with("s3:/")
-                || expected_src.starts_with("fs:/")
-            {
-                let src_ref = self.sources.parse_proxy_target(expected_src)?;
-                return self.sources.fetch(&src_ref).await;
-            }
-            let raw = tokio::fs::read(expected_src).await.map_err(|e| {
-                AppError::NotFound(format!(
-                    "failed to read preset watermark file '{expected_src}': {e}"
-                ))
-            })?;
-            if raw.len() > self.sources.max_src_bytes() {
-                return Err(AppError::PayloadTooLarge(
-                    "preset watermark file exceeds max_src_bytes".into(),
-                ));
-            }
-            return Ok(bytes::Bytes::from(raw));
+            return self
+                .fetch_configured_asset(expected_src, "preset watermark")
+                .await;
         }
 
         let src_ref = self.sources.parse_proxy_target(source)?;
@@ -148,6 +166,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(routes_system::handle_root))
         .route("/health", get(routes_system::handle_health))
+        .route("/healthz", get(routes_system::handle_healthz))
+        .route("/readyz", get(routes_system::handle_readyz))
         .route("/metrics", get(routes_system::handle_metrics))
         .route("/openapi.json", get(routes_system::handle_openapi))
         // Signed & unsigned path proxy

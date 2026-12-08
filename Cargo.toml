@@ -14,9 +14,11 @@ keywords = ["image", "proxy", "resize", "webp", "avif"]
 categories = ["multimedia::images", "web-programming::http-server", "command-line-utilities"]
 
 [features]
-default = ["svg", "jxl"]
+default = ["svg", "jxl", "gcs", "azblob"]
 svg = ["dep:resvg", "dep:tiny-skia", "dep:flate2"]
 jxl = ["dep:jxl-oxide"]
+gcs = ["opendal/services-gcs"]
+azblob = ["opendal/services-azblob"]
 
 [dependencies]
 # Pure-Rust Image Engine (SIMD + Shrink-on-Decode)

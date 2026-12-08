@@ -1,7 +1,38 @@
+#[cfg(feature = "azblob")]
+use crate::config::AzblobConfig;
+#[cfg(feature = "gcs")]
+use crate::config::GcsConfig;
 use crate::config::S3Config;
 use crate::error::AppError;
 use bytes::Bytes;
 use opendal::{ErrorKind, Operator, services};
+
+async fn read_operator_object(
+    op: &Operator,
+    clean_key: &str,
+    max_src_bytes: usize,
+    scheme: &str,
+) -> Result<Bytes, AppError> {
+    let stat = op.stat(clean_key).await.map_err(|e| match e.kind() {
+        ErrorKind::NotFound => AppError::NotFound(format!("{scheme} key not found: {clean_key}")),
+        ErrorKind::PermissionDenied => AppError::Forbidden(e.to_string()),
+        _ => AppError::Upstream(format!("{scheme} stat error: {e}")),
+    })?;
+
+    if stat.content_length() > max_src_bytes as u64 {
+        return Err(AppError::PayloadTooLarge(format!(
+            "{scheme} object size {} exceeds max_src_bytes {max_src_bytes}",
+            stat.content_length(),
+        )));
+    }
+
+    let buf = op.read(clean_key).await.map_err(|e| match e.kind() {
+        ErrorKind::NotFound => AppError::NotFound(format!("{scheme} key not found: {clean_key}")),
+        _ => AppError::Upstream(format!("{scheme} read error: {e}")),
+    })?;
+
+    Ok(buf.to_bytes())
+}
 
 #[derive(Clone)]
 pub struct StorageSource {
@@ -36,27 +67,123 @@ impl StorageSource {
             _ => self.default_op.clone(),
         };
 
-        let stat = op.stat(clean_key).await.map_err(|e| match e.kind() {
-            ErrorKind::NotFound => AppError::NotFound(format!("s3 key not found: {clean_key}")),
-            ErrorKind::PermissionDenied => AppError::Forbidden(e.to_string()),
-            _ => AppError::Upstream(format!("s3 stat error: {e}")),
-        })?;
-
-        if stat.content_length() > self.max_src_bytes as u64 {
-            return Err(AppError::PayloadTooLarge(format!(
-                "s3 object size {} exceeds max_src_bytes {}",
-                stat.content_length(),
-                self.max_src_bytes
-            )));
-        }
-
-        let buf = op.read(clean_key).await.map_err(|e| match e.kind() {
-            ErrorKind::NotFound => AppError::NotFound(format!("s3 key not found: {clean_key}")),
-            _ => AppError::Upstream(format!("s3 read error: {e}")),
-        })?;
-
-        Ok(buf.to_bytes())
+        read_operator_object(&op, clean_key, self.max_src_bytes, "s3").await
     }
+}
+
+#[cfg(feature = "gcs")]
+#[derive(Clone)]
+pub struct GcsSource {
+    default_bucket: String,
+    base_cfg: GcsConfig,
+    default_op: Operator,
+    max_src_bytes: usize,
+}
+
+#[cfg(feature = "gcs")]
+impl GcsSource {
+    pub fn new(cfg: &GcsConfig, max_src_bytes: usize) -> anyhow::Result<Self> {
+        let op = build_gcs_operator(cfg, &cfg.bucket)?;
+        Ok(Self {
+            default_bucket: cfg.bucket.clone(),
+            base_cfg: cfg.clone(),
+            default_op: op,
+            max_src_bytes,
+        })
+    }
+
+    pub async fn fetch(&self, bucket_override: Option<&str>, key: &str) -> Result<Bytes, AppError> {
+        let clean_key = key.trim_start_matches('/');
+        if clean_key.is_empty() {
+            return Err(AppError::BadRequest("empty GCS object key".into()));
+        }
+        let op = match bucket_override {
+            Some(b) if !b.is_empty() && b != self.default_bucket => {
+                build_gcs_operator(&self.base_cfg, b)
+                    .map_err(|e| AppError::Upstream(format!("invalid GCS bucket config: {e}")))?
+            }
+            _ => self.default_op.clone(),
+        };
+        read_operator_object(&op, clean_key, self.max_src_bytes, "gcs").await
+    }
+}
+
+#[cfg(feature = "gcs")]
+pub fn build_gcs_operator(cfg: &GcsConfig, bucket: &str) -> anyhow::Result<Operator> {
+    let mut builder = services::Gcs::default().bucket(bucket);
+    if let Some(ref ep) = cfg.endpoint {
+        builder = builder.endpoint(ep);
+    }
+    if let Some(ref cred) = cfg.credential_path {
+        builder = builder.credential_path(cred);
+    }
+    if let Some(ref root) = cfg.root {
+        builder = builder.root(root);
+    }
+    Ok(Operator::new(builder)?.finish())
+}
+
+#[cfg(feature = "azblob")]
+#[derive(Clone)]
+pub struct AzblobSource {
+    default_container: String,
+    base_cfg: AzblobConfig,
+    default_op: Operator,
+    max_src_bytes: usize,
+}
+
+#[cfg(feature = "azblob")]
+impl AzblobSource {
+    pub fn new(cfg: &AzblobConfig, max_src_bytes: usize) -> anyhow::Result<Self> {
+        let op = build_azblob_operator(cfg, &cfg.container)?;
+        Ok(Self {
+            default_container: cfg.container.clone(),
+            base_cfg: cfg.clone(),
+            default_op: op,
+            max_src_bytes,
+        })
+    }
+
+    pub async fn fetch(
+        &self,
+        container_override: Option<&str>,
+        key: &str,
+    ) -> Result<Bytes, AppError> {
+        let clean_key = key.trim_start_matches('/');
+        if clean_key.is_empty() {
+            return Err(AppError::BadRequest("empty Azure Blob key".into()));
+        }
+        let op = match container_override {
+            Some(c) if !c.is_empty() && c != self.default_container => {
+                build_azblob_operator(&self.base_cfg, c).map_err(|e| {
+                    AppError::Upstream(format!("invalid Azure Blob container config: {e}"))
+                })?
+            }
+            _ => self.default_op.clone(),
+        };
+        read_operator_object(&op, clean_key, self.max_src_bytes, "azblob").await
+    }
+}
+
+#[cfg(feature = "azblob")]
+pub fn build_azblob_operator(cfg: &AzblobConfig, container: &str) -> anyhow::Result<Operator> {
+    let mut builder = services::Azblob::default().container(container);
+    if let Some(ref ep) = cfg.endpoint {
+        builder = builder.endpoint(ep);
+    }
+    if let Some(ref name) = cfg.account_name {
+        builder = builder.account_name(name);
+    }
+    if let Some(ref key) = cfg.account_key {
+        builder = builder.account_key(key);
+    }
+    if let Some(ref sas) = cfg.sas_token {
+        builder = builder.sas_token(sas);
+    }
+    if let Some(ref root) = cfg.root {
+        builder = builder.root(root);
+    }
+    Ok(Operator::new(builder)?.finish())
 }
 
 pub fn build_s3_operator(cfg: &S3Config, bucket: &str) -> anyhow::Result<Operator> {
