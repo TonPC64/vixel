@@ -770,4 +770,37 @@ mod tests {
         assert_eq!((decoded.width, decoded.height), (21, 17));
         assert_eq!(decoded.data, fallback.data);
     }
+
+    #[test]
+    fn test_sniff_and_decode_all_raster_formats_and_errors() {
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            24,
+            16,
+            image::Rgba([20, 140, 230, 200]),
+        ));
+
+        for fmt in [
+            image::ImageFormat::Png,
+            image::ImageFormat::Gif,
+            image::ImageFormat::WebP,
+            image::ImageFormat::Tiff,
+            image::ImageFormat::Bmp,
+            image::ImageFormat::Ico,
+        ] {
+            let mut bytes = Vec::new();
+            img.write_to(&mut Cursor::new(&mut bytes), fmt).unwrap();
+            let meta = sniff_header(&bytes, 1024, 1_000_000).unwrap();
+            assert_eq!((meta.width, meta.height), (24, 16), "format {fmt:?}");
+            let decoded = decode_pixels(&bytes, &meta, None, 1_000_000).unwrap();
+            assert_eq!((decoded.width, decoded.height), (24, 16), "format {fmt:?}");
+        }
+
+        // Dimension & pixel bomb rejection + corrupt bytes error
+        let mut tiny_png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut tiny_png), image::ImageFormat::Png)
+            .unwrap();
+        assert!(sniff_header(&tiny_png, 10, 1_000_000).is_err());
+        assert!(sniff_header(&tiny_png, 1024, 100).is_err());
+        assert!(sniff_header(b"not-an-image", 1024, 1_000_000).is_err());
+    }
 }

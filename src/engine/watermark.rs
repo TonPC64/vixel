@@ -674,4 +674,27 @@ mod tests {
             assert_eq!(canvas.layout, layout);
         }
     }
+
+    #[test]
+    fn test_watermark_all_gravities_and_edge_clipping() {
+        let mut canvas = PixelBuffer::new(90, 70, ChannelLayout::Rgba8, vec![25u8; 90 * 70 * 4]);
+        let overlay = PixelBuffer::new(24, 24, ChannelLayout::Rgba8, vec![200u8; 24 * 24 * 4]);
+        for gravity in [
+            Gravity::Center,
+            Gravity::North,
+            Gravity::NorthEast,
+            Gravity::East,
+            Gravity::SouthEast,
+            Gravity::South,
+            Gravity::SouthWest,
+            Gravity::West,
+            Gravity::NorthWest,
+            Gravity::focal_point(0.25, 0.75),
+        ] {
+            apply_text_watermark(&mut canvas, "HI", 0.5, gravity, 0.1, [255, 255, 255]);
+            apply_image_watermark(&mut canvas, &overlay, 0.5, gravity, 0.25, -8, -8, 0.0, 0.0)
+                .unwrap();
+        }
+        assert!(canvas.data.iter().any(|&v| v != 25));
+    }
 }
