@@ -62,7 +62,6 @@ const outputFormat = document.querySelector("#output-format");
 const outputDims = document.querySelector("#output-dims");
 const sizeChange = document.querySelector("#size-change");
 const outputBlurhash = document.querySelector("#output-blurhash");
-const outputThumbhash = document.querySelector("#output-thumbhash");
 const opsSummary = document.querySelector("#ops-summary");
 const elapsed = document.querySelector("#elapsed");
 const download = document.querySelector("#download");
@@ -188,10 +187,10 @@ function clearOutput() {
 
 function syncControlsUI() {
   const mode = resizeMode.value;
-  boxDimensions.hidden = !["contain", "pad", "smart", "cover", "exact"].includes(mode);
+  boxDimensions.hidden = !["contain", "smart", "cover", "exact"].includes(mode);
   scaleControl.hidden = mode !== "scale";
-  gravityControl.hidden = mode !== "cover" && mode !== "pad";
-  focalControl.hidden = (mode !== "cover" && mode !== "pad") || gravity.value !== "focal";
+  gravityControl.hidden = mode !== "cover";
+  focalControl.hidden = mode !== "cover" || gravity.value !== "focal";
   enlargeControl.hidden = mode === "none";
 
   const hasLossyQuality = format.value === "webp-lossy" || format.value === "jpeg";
@@ -765,7 +764,6 @@ worker.addEventListener("message", ({ data }) => {
     ? "Same size"
     : `${Math.abs(change).toFixed(1)}% ${change < 0 ? "smaller" : "larger"}`;
   outputBlurhash.textContent = data.blurhash ?? "—";
-  outputThumbhash.textContent = data.thumbhash ?? "—";
   opsSummary.textContent = labels.length ? labels.join(" → ") : "Format encode only";
   elapsed.textContent = `${data.elapsed.toFixed(1)} ms`;
   outputInfo.hidden = false;

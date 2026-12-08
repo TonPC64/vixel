@@ -51,8 +51,8 @@
 
             <div class="control-block">
               <label for="file">Source image</label>
-              <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/tiff,image/bmp,image/x-icon,image/heic,image/heif,image/jxl,.heic,.heif,.jxl,.tif,.tiff,.bmp,.ico" aria-describedby="accepted-input">
-              <p id="accepted-input">Drop or pick JPEG, PNG, WebP, GIF, TIFF, BMP, ICO, HEIC, HEIF, or JXL (up to 32 MiB)</p>
+              <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/tiff,image/bmp,image/x-icon,image/heic,image/heif,.heic,.heif,.tif,.tiff,.bmp,.ico" aria-describedby="accepted-input">
+              <p id="accepted-input">Drop or pick JPEG, PNG, WebP, GIF, TIFF, BMP, ICO, HEIC, or HEIF (up to 32 MiB)</p>
             </div>
 
             <div class="control-section">
@@ -60,7 +60,6 @@
               <label for="resize-mode">Fit mode</label>
               <select id="resize-mode" name="resizeMode">
                 <option value="contain" selected>Contain (fit inside box)</option>
-                <option value="pad">Pad (letterbox + background)</option>
                 <option value="smart">Smart crop (Sobel edge + entropy)</option>
                 <option value="cover">Cover (fill &amp; gravity crop)</option>
                 <option value="exact">Exact (stretch to box)</option>
@@ -267,7 +266,6 @@
             <div><dt>Output dimensions</dt><dd id="output-dims"></dd></div>
             <div><dt>Size change</dt><dd id="size-change"></dd></div>
             <div><dt>BlurHash</dt><dd id="output-blurhash"></dd></div>
-            <div><dt>ThumbHash</dt><dd id="output-thumbhash"></dd></div>
             <div><dt>Pipeline ops</dt><dd id="ops-summary"></dd></div>
             <div><dt>Worker time</dt><dd id="elapsed"></dd></div>
           </dl>
