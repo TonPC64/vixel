@@ -338,6 +338,9 @@ mod tests {
                             body
                         )
                         .into_bytes()
+                    } else if req.contains("GET /redir ") {
+                        b"HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
                     } else {
                         b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                             .to_vec()
@@ -371,6 +374,24 @@ mod tests {
         ));
         assert!(src.fetch(&format!("ftp://{addr}/ok")).await.is_err());
         assert!(src.fetch("not a url").await.is_err());
+
+        // Redirect follows Location safely when allow_private_ips = true
+        assert_eq!(
+            src.fetch(&format!("http://{addr}/redir"))
+                .await
+                .unwrap()
+                .as_ref(),
+            b"hello"
+        );
+
+        // Private IP blocked when allow_private_ips = false
+        let mut strict_cfg = AppConfig::auto_tuned(&sys);
+        strict_cfg.allow_private_ips = false;
+        let strict_src = HttpSource::new(&strict_cfg).unwrap();
+        assert!(matches!(
+            strict_src.fetch(&format!("http://{addr}/ok")).await,
+            Err(AppError::Forbidden(_))
+        ));
 
         // Host allowlist blocks unlisted hosts
         cfg.allowed_hosts = vec!["cdn.example.com".into()];

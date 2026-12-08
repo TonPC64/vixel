@@ -766,6 +766,73 @@ mod tests {
         assert_eq!(rgba_p3.data[3], 128);
     }
 
+    #[test]
+    fn jpeg_app_segments_cicp_and_gray_icc_conversion() {
+        // Synthetic JPEG with APP2 ICC_PROFILE (Display P3) + APP1 Exif\0\0
+        let p3_icc = ColorProfile::new_display_p3().encode().unwrap();
+        let mut jpeg = vec![0xFF, 0xD8];
+        let mut app2 = b"ICC_PROFILE\0\x01\x01".to_vec();
+        app2.extend_from_slice(&p3_icc);
+        jpeg.extend_from_slice(&[0xFF, 0xE2]);
+        jpeg.extend_from_slice(&((app2.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(&app2);
+
+        let app1 = b"Exif\0\0II*\x00\x08\x00\x00\x00\x00\x00\x00\x00";
+        jpeg.extend_from_slice(&[0xFF, 0xE1]);
+        jpeg.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(app1);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9]);
+
+        let info =
+            inspect_color_and_metadata(&jpeg, crate::engine::ops::ResolvedFormat::Jpeg, true);
+        assert_eq!(info.space, "p3");
+        assert!(info.icc_profile.is_some());
+        assert!(info.exif.is_some());
+
+        // CICP classification & pixel conversion
+        let p3_cicp = CicpProfile {
+            color_primaries: CicpColorPrimaries::Smpte432,
+            transfer_characteristics: TransferCharacteristics::Srgb,
+            matrix_coefficients: MatrixCoefficients::Identity,
+            full_range: true,
+        };
+        assert_eq!(classify_cicp(&p3_cicp), "p3");
+        let rec2020_cicp = CicpProfile {
+            color_primaries: CicpColorPrimaries::Bt2020,
+            transfer_characteristics: TransferCharacteristics::Bt202010bit,
+            matrix_coefficients: MatrixCoefficients::Bt2020Ncl,
+            full_range: false,
+        };
+        assert_eq!(classify_cicp(&rec2020_cicp), "rec2020");
+
+        let mut cicp_buf = PixelBuffer::new(1, 1, ChannelLayout::Rgb8, vec![220, 60, 40]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut cicp_buf,
+            None,
+            Some(p3_cicp)
+        ));
+
+        // Grayscale ICC profile -> L8 and La8 conversion
+        let mut gray_prof = ColorProfile::default();
+        gray_prof.color_space = DataColorSpace::Gray;
+        gray_prof.pcs = DataColorSpace::Xyz;
+        gray_prof.gray_trc = Some(ToneReprCurve::Parametric(vec![1.0]));
+        let gray_icc = gray_prof.encode().unwrap();
+        let mut l8 = PixelBuffer::new(1, 1, ChannelLayout::L8, vec![128]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut l8,
+            Some(&gray_icc),
+            None
+        ));
+        let mut la8 = PixelBuffer::new(1, 1, ChannelLayout::La8, vec![128, 200]);
+        assert!(convert_pixels_to_srgb_inplace(
+            &mut la8,
+            Some(&gray_icc),
+            None
+        ));
+        assert_eq!(la8.data[1], 200);
+    }
+
     fn crc32_chunk(tag: &[u8; 4], data: &[u8]) -> u32 {
         // Simple IEEE CRC32 for synthetic PNG chunk construction in tests
         let mut crc = 0xFFFF_FFFFu32;
