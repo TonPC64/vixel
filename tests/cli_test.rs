@@ -116,6 +116,43 @@ fn test_vixel_cli_img_info_and_process_end_to_end() {
     assert!(proc_th.status.success());
     assert!(!std::fs::read_to_string(&out_th).unwrap().is_empty());
 
+    // 4b. `vixel process` hidden alias + --watermark-image + --blurhash-components + --auto-quality
+    let out_bh = dir.path().join("out.bh");
+    let proc_bh = Command::new(vixel_bin)
+        .arg("process")
+        .arg(&input_path)
+        .args([
+            "-o",
+            out_bh.to_str().unwrap(),
+            "-f",
+            "blurhash",
+            "--blurhash-components",
+            "5x4",
+        ])
+        .output()
+        .unwrap();
+    assert!(proc_bh.status.success());
+
+    let out_wm = dir.path().join("out_wm.webp");
+    let proc_wm = Command::new(vixel_bin)
+        .args(["img", "process"])
+        .arg(&input_path)
+        .arg("-o")
+        .arg(&out_wm)
+        .arg("--watermark-image")
+        .arg(&input_path)
+        .args([
+            "--auto-quality",
+            "0.90",
+            "--fit",
+            "contain",
+            "--gravity",
+            "southeast",
+        ])
+        .output()
+        .unwrap();
+    assert!(proc_wm.status.success());
+
     // 5. Missing input file fails cleanly
     let bad = Command::new(vixel_bin)
         .args(["img", "info"])

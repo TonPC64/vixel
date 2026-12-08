@@ -715,12 +715,35 @@ async fn test_all_rest_transform_and_system_endpoints() {
     assert_eq!(get_info.status(), StatusCode::OK);
 
     let wm_img_resp = wm_app
+        .clone()
         .oneshot(
             Request::post("/watermarkimage?preset=badge&type=png")
-                .body(Body::from(photo))
+                .body(Body::from(photo.clone()))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(wm_img_resp.status(), StatusCode::OK);
+
+    // REST error responses
+    let bad_pipe = wm_app
+        .clone()
+        .oneshot(
+            Request::post("/pipeline?operations=not-json")
+                .body(Body::from(photo.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_pipe.status(), StatusCode::BAD_REQUEST);
+
+    let bad_wm = wm_app
+        .oneshot(
+            Request::post("/watermarkimage")
+                .body(Body::from(photo))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_wm.status(), StatusCode::BAD_REQUEST);
 }

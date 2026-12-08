@@ -386,6 +386,16 @@ mod tests {
         let buf_premul = decode_avif(&encoded_premul.avif_file, "srgb", 8 * 1024 * 1024).unwrap();
         assert_eq!(buf_premul.layout, ChannelLayout::Rgba8);
 
+        // Full-range RGB (I444) AVIF decode
+        let encoded_rgb_full = ravif::Encoder::new()
+            .with_quality(80.0)
+            .with_speed(8)
+            .with_internal_color_model(ravif::ColorModel::RGB)
+            .encode_rgb(ravif::Img::new(&rgb_pixels, w, h))
+            .unwrap();
+        let buf_full = decode_avif(&encoded_rgb_full.avif_file, "srgb", 8 * 1024 * 1024).unwrap();
+        assert_eq!(buf_full.layout, ChannelLayout::Rgb8);
+
         assert!(sniff_avif_header(b"not-avif").is_err());
         assert!(decode_avif(b"not-avif", "srgb", 1024 * 1024).is_err());
         assert!(decode_av1_picture(&[], 1024).is_err());
