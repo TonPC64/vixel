@@ -4,15 +4,18 @@
   <img src="docs/assets/vixel-logo.jpg" alt="Vixel logo" width="540">
 </p>
 
-[![CI](https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
-[![Clippy](https://img.shields.io/badge/clippy-strict%20(-D%20warnings)-blue.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-69.1%25-yellowgreen.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
-[![RustSec Audit](https://img.shields.io/badge/audit-RustSec-brightgreen.svg)](https://github.com/TonPC64/vixel/actions/workflows/ci.yml)
-[![Release](https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg)](https://github.com/TonPC64/vixel/releases)
-[![Crates.io](https://img.shields.io/crates/v/vixel.svg)](https://crates.io/crates/vixel)
-[![npm](https://img.shields.io/npm/v/%40tonpc64%2Fvixel-wasm.svg)](https://www.npmjs.com/package/@tonpc64/vixel-wasm)
-[![Docs.rs](https://docs.rs/vixel/badge.svg)](https://docs.rs/vixel)
-[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://github.com/TonPC64/vixel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/clippy-strict%20(-D%20warnings)-blue.svg" alt="Clippy"></a>
+  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-71.9%25-yellowgreen.svg" alt="Coverage"></a>
+  <a href="https://github.com/TonPC64/vixel/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/audit-RustSec-brightgreen.svg" alt="RustSec Audit"></a>
+  <br>
+  <a href="https://github.com/TonPC64/vixel/releases"><img src="https://github.com/TonPC64/vixel/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <a href="https://crates.io/crates/vixel"><img src="https://img.shields.io/crates/v/vixel.svg" alt="Crates.io"></a>
+  <a href="https://www.npmjs.com/package/@tonpc64/vixel-wasm"><img src="https://img.shields.io/npm/v/%40tonpc64%2Fvixel-wasm.svg" alt="npm"></a>
+  <a href="https://docs.rs/vixel"><img src="https://docs.rs/vixel/badge.svg" alt="Docs.rs"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-emerald.svg" alt="License: MIT"></a>
+</p>
 
 Fast, low-memory image processing in Rust for HTTP services, local files, and web browsers.
 
