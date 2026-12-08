@@ -73,3 +73,40 @@ pub async fn extract_upload_bytes(
 
     Ok(raw_body)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_extract_upload_bytes_validation_and_multipart_errors() {
+        let headers = HeaderMap::new();
+        assert!(matches!(
+            extract_upload_bytes(&headers, Bytes::new(), 1024).await,
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(matches!(
+            extract_upload_bytes(&headers, Bytes::from_static(b"12345"), 4).await,
+            Err(AppError::PayloadTooLarge(_))
+        ));
+        assert_eq!(
+            extract_upload_bytes(&headers, Bytes::from_static(b"ok"), 16)
+                .await
+                .unwrap()
+                .as_ref(),
+            b"ok"
+        );
+
+        let mut mp_headers = HeaderMap::new();
+        mp_headers.insert(
+            http::header::CONTENT_TYPE,
+            "multipart/form-data; boundary=BOUND".parse().unwrap(),
+        );
+        let no_image_mp =
+            b"--BOUND\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nhi\r\n--BOUND--\r\n";
+        assert!(matches!(
+            extract_upload_bytes(&mp_headers, Bytes::from_static(no_image_mp), 1024).await,
+            Err(AppError::BadRequest(_))
+        ));
+    }
+}

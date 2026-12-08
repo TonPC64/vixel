@@ -76,3 +76,45 @@ impl FsSource {
         Ok(Bytes::from(data))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_fs_source_reads_valid_and_blocks_traversal_dir_and_oversize() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("ok.bin");
+        std::fs::write(&file, b"hello").unwrap();
+        let sub = dir.path().join("subdir");
+        std::fs::create_dir(&sub).unwrap();
+
+        let src = FsSource::new(dir.path(), 4).unwrap();
+        assert!(matches!(
+            src.read_file("").await,
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(matches!(
+            src.read_file("../etc/passwd").await,
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(matches!(
+            src.read_file("missing.bin").await,
+            Err(AppError::NotFound(_))
+        ));
+        assert!(matches!(
+            src.read_file("subdir").await,
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(matches!(
+            src.read_file("ok.bin").await,
+            Err(AppError::PayloadTooLarge(_))
+        ));
+
+        let src_ok = FsSource::new(dir.path(), 64).unwrap();
+        assert_eq!(
+            src_ok.read_file("/ok.bin").await.unwrap().as_ref(),
+            b"hello"
+        );
+    }
+}

@@ -615,4 +615,45 @@ mod tests {
 
         assert!(parse_proxy_options("unknown_token", &presets).is_err());
     }
+
+    #[test]
+    fn test_parse_proxy_options_extended_tokens_and_errors() {
+        let presets = HashMap::new();
+        let none_req = parse_proxy_options("-", &presets).unwrap();
+        assert!(none_req.ops.is_empty());
+
+        let req = parse_proxy_options(
+            "0.5x,trim:15,r180,fv,lossless,keepmeta,mb:12345,bg:11223344,avif",
+            &presets,
+        )
+        .unwrap();
+        assert!(req.lossless);
+        assert!(!req.strip_metadata);
+        assert_eq!(req.max_bytes, Some(12345));
+        assert_eq!(req.background, Some([0x11, 0x22, 0x33, 0x44]));
+        assert_eq!(req.output_format, OutputFormat::Avif);
+
+        let r270 = parse_proxy_options("300x,r270,png", &presets).unwrap();
+        assert_eq!(r270.output_format, OutputFormat::Png);
+        let x200 = parse_proxy_options("x200,exact,gif", &presets).unwrap();
+        assert_eq!(x200.output_format, OutputFormat::Gif);
+        let sq = parse_proxy_options("128,tiff", &presets).unwrap();
+        assert_eq!(sq.output_format, OutputFormat::Tiff);
+
+        for bad in [
+            "q0",
+            "q101",
+            "blur:abc",
+            "sharpen:abc",
+            "trim:999",
+            "mb:notanumber",
+            "bg:zzz",
+            "wm:missing_preset",
+        ] {
+            assert!(
+                parse_proxy_options(bad, &presets).is_err(),
+                "expected error for '{bad}'"
+            );
+        }
+    }
 }
