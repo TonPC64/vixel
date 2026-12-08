@@ -1,6 +1,0 @@
-[advisories]
-ignore = [
-    # Transitive via opendal/services-gcs -> reqsign -> jsonwebtoken -> rsa 0.9.10.
-    # Marvin timing attack affects RSA PKCS#1 v1.5 decryption; GCS auth only performs JWT signing.
-    "RUSTSEC-2023-0071",
-]
