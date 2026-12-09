@@ -1,0 +1,20 @@
+{
+  "name": "@tonpc64/vixel-sdk",
+  "version": "0.10.0",
+  "description": "Zero-dependency HMAC-SHA256 URL-signing SDK for Vixel",
+  "type": "module",
+  "main": "./vixel-sdk.mjs",
+  "types": "./vixel-sdk.ts",
+  "exports": {
+    ".": {
+      "types": "./vixel-sdk.ts",
+      "default": "./vixel-sdk.mjs"
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TonPC64/vixel.git",
+    "directory": "sdk/typescript"
+  }
+}

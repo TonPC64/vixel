@@ -1,4 +1,4 @@
-package vixelsign
+package vixelsdk
 
 import (
 	"encoding/json"

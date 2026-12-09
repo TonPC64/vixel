@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vixel-sdk"
+version = "0.10.0"
+description = "Zero-dependency HMAC-SHA256 URL-signing SDK for Vixel"
+readme = "../README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+
+[tool.setuptools]
+py-modules = ["vixel_sdk"]

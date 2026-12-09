@@ -2,10 +2,10 @@ import json
 from pathlib import Path
 import unittest
 
-from vixel_sign import sign_payload, sign_proxy_path, sign_proxy_url
+from vixel_sdk import sign_payload, sign_proxy_path, sign_proxy_url
 
 
-class VixelSignGoldenTests(unittest.TestCase):
+class VixelSdkGoldenTests(unittest.TestCase):
     def test_golden_vectors(self) -> None:
         vectors_path = Path(__file__).resolve().parent.parent / "vectors.json"
         vectors = json.loads(vectors_path.read_text(encoding="utf-8"))
