@@ -1,13 +1,13 @@
 # Vixel URL-Signing SDKs
 
-Zero-dependency, single-file HMAC-SHA256 URL-signing modules for Vixel's `/px/{sig}/{options}/{source}` proxy endpoint, verified against `vixel-server sign` golden vectors in [`vectors.json`](vectors.json).
+Zero-dependency HMAC-SHA256 URL-signing modules for Vixel's `/px/{sig}/{options}/{source}` proxy endpoint, verified against `vixel-server sign` golden vectors in [`vectors.json`](vectors.json).
 
-## TypeScript / Node.js
+## TypeScript / Node.js (`@tonpc64/vixel-sdk`)
 
-Copy [`typescript/vixel-sign.ts`](typescript/vixel-sign.ts) (or [`typescript/vixel-sign.mjs`](typescript/vixel-sign.mjs)) into your project:
+Copy [`typescript/vixel-sdk.ts`](typescript/vixel-sdk.ts) (or [`typescript/vixel-sdk.mjs`](typescript/vixel-sdk.mjs)) into your project:
 
 ```ts
-import { signProxyUrl } from "./vixel-sign";
+import { signProxyUrl } from "./vixel-sdk";
 
 const url = signProxyUrl(
   "https://img.example.com",
@@ -19,15 +19,15 @@ const url = signProxyUrl(
 
 Run tests:
 ```sh
-node --test sdk/typescript/vixel-sign.test.mjs
+node --test sdk/typescript/vixel-sdk.test.mjs
 ```
 
-## Go
+## Go (`github.com/TonPC64/vixel/sdk/go`)
 
-Import `github.com/TonPC64/vixel/sdk/go` or copy [`go/vixelsign.go`](go/vixelsign.go):
+Import `github.com/TonPC64/vixel/sdk/go` (`package vixelsdk`) or copy [`go/vixelsdk.go`](go/vixelsdk.go):
 
 ```go
-url := vixelsign.SignProxyURL(
+url := vixelsdk.SignProxyURL(
     "https://img.example.com",
     os.Getenv("VIXEL_SIGN_KEY"),
     "300x200,smart,q82",
@@ -40,12 +40,12 @@ Run tests:
 (cd sdk/go && go test ./...)
 ```
 
-## Python
+## Python (`vixel-sdk`)
 
-Copy [`python/vixel_sign.py`](python/vixel_sign.py) into your project:
+Copy [`python/vixel_sdk.py`](python/vixel_sdk.py) into your project (or install via `pip install ./sdk/python`):
 
 ```python
-from vixel_sign import sign_proxy_url
+from vixel_sdk import sign_proxy_url
 
 url = sign_proxy_url(
     "https://img.example.com",

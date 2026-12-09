@@ -65,7 +65,7 @@ jobs:
         run: |
           make wasm-npm
           node tests/wasm_smoke.mjs
-          node --test sdk/typescript/vixel-sign.test.mjs
+          node --test sdk/typescript/vixel-sdk.test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: vixel-web

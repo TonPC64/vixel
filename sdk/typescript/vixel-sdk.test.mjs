@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { signPayload, signProxyPath, signProxyUrl } from "./vixel-sign.mjs";
+import { signPayload, signProxyPath, signProxyUrl } from "./vixel-sdk.mjs";
 
 const vectors = JSON.parse(
   readFileSync(new URL("../vectors.json", import.meta.url), "utf8"),
