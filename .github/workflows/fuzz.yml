@@ -1,0 +1,56 @@
+name: Continuous Fuzzing (cargo-fuzz)
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Max fuzzing seconds per target"
+        required: false
+        default: "30"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - sniff_header
+          - proxy_options
+          - icc_extract
+          - svg_sanitize
+          - decode_image
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install nasm for rav1e x86_64 SIMD assembly
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
+
+      - uses: dtolnay/rust-toolchain@nightly
+
+      - uses: taiki-e/install-action@cargo-fuzz
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            fuzz
+
+      - name: Run cargo-fuzz on ${{ matrix.target }}
+        run: |
+          secs="${{ github.event.inputs.seconds || '30' }}"
+          cargo +nightly fuzz run "${{ matrix.target }}" -- -max_total_time="$secs"
+
+      - name: Upload crash artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/
+          retention-days: 14

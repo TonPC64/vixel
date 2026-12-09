@@ -1,0 +1,50 @@
+[package]
+name = "vixel-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+vixel = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "sniff_header"
+path = "fuzz_targets/sniff_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proxy_options"
+path = "fuzz_targets/proxy_options.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "icc_extract"
+path = "fuzz_targets/icc_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "svg_sanitize"
+path = "fuzz_targets/svg_sanitize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_image"
+path = "fuzz_targets/decode_image.rs"
+test = false
+doc = false
+bench = false
