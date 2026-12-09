@@ -109,11 +109,28 @@ pub async fn handle_health(State(state): State<Arc<AppState>>) -> Json<HealthRes
 }
 
 /// Kubernetes liveness probe (`/healthz`)
+#[utoipa::path(
+    get,
+    path = "/healthz",
+    tag = "System",
+    responses(
+        (status = 200, description = "Process is alive")
+    )
+)]
 pub async fn handle_healthz() -> (StatusCode, Json<serde_json::Value>) {
     (StatusCode::OK, Json(serde_json::json!({ "status": "ok" })))
 }
 
 /// Kubernetes readiness probe (`/readyz`) checking worker capacity and optional `fs_root`
+#[utoipa::path(
+    get,
+    path = "/readyz",
+    tag = "System",
+    responses(
+        (status = 200, description = "Server is ready to accept traffic"),
+        (status = 503, description = "Server is overloaded or fs_root is unavailable")
+    )
+)]
 pub async fn handle_readyz(
     State(state): State<Arc<AppState>>,
 ) -> (StatusCode, Json<serde_json::Value>) {

@@ -41,6 +41,8 @@ impl Modify for SecurityAddon {
     paths(
         routes_system::handle_root,
         routes_system::handle_health,
+        routes_system::handle_healthz,
+        routes_system::handle_readyz,
         routes_system::handle_metrics,
         routes_system::handle_openapi,
         routes_proxy::handle_proxy,
@@ -102,6 +104,8 @@ mod tests {
         for route in [
             "/",
             "/health",
+            "/healthz",
+            "/readyz",
             "/metrics",
             "/openapi.json",
             "/px/{sig}/{options}/{target}",

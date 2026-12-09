@@ -34,9 +34,12 @@ allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 
 
 # Sources & Optional SVG Fonts
 http_timeout_secs = 15
-http_user_agent = "vixel/0.7.0"
+http_user_agent = "vixel/0.9.0"
 # fs_root = "/var/lib/vixel/images"
 # svg_fonts_dir = "/etc/vixel/fonts"   # Opt-in .ttf/.otf/.ttc directory for SVG <text> rendering
+# fallback_image = "/etc/vixel/fallback.jpg" # Local path, fs:///..., s3://..., gs://..., azblob://..., or allowlisted URL
+fallback_cache_ttl_secs = 60           # Short-TTL Cache-Control on fallback responses
+presets_only = false                   # Require preset:<name> on /px/... proxy URLs when true
 
 # Optional S3 / Cloudflare R2 / MinIO Source
 # [s3]
@@ -45,6 +48,26 @@ http_user_agent = "vixel/0.7.0"
 # endpoint = "http://minio:9000"
 # access_key_id = "minioadmin"
 # secret_access_key = "minioadmin"
+
+# Optional Google Cloud Storage (gs://) Source
+# [gcs]
+# bucket = "my-gcs-bucket"
+# root = "media/"
+# endpoint = "https://storage.googleapis.com"
+# credential = "/etc/vixel/gcs-service-account.json" # Path, JSON, or base64
+
+# Optional Azure Blob Storage (azblob://) Source
+# [azblob]
+# container = "media"
+# endpoint = "https://myaccount.blob.core.windows.net"
+# account_name = "myaccount"
+# account_key = "..."
+# sas_token = "..."
+
+# Named Proxy Transform Presets for /px/... URLs (e.g. /px/unsafe/preset:avatar/...)
+[presets]
+avatar = "128x128,smart,webp,q80"
+hero = "1600x900,cover,avif,q75"
 
 # Optional L2 Persistent / Shared Cache
 [l2_cache]

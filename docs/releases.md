@@ -2,6 +2,16 @@
 
 Detailed release history for **`TonPC64/vixel`**, covering pure-Rust codec additions, API changes, memory/throughput improvements, and container releases. For step-by-step release instructions, see the [Publish & Release Guide](https://github.com/TonPC64/vixel/blob/main/docs/release.md).
 
+## v0.9.0 — CDN Protocol & Multi-Cloud Ops
+
+**Released:** `v0.9.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.9.0) · [PR #53](https://github.com/TonPC64/vixel/pull/53))
+
+### Highlights in v0.9.0
+- **Multi-Cloud Storage Sources (GCS & Azure Blob)**: Enabled `gcs` (`gs://bucket/key`) and `azblob` (`azblob://container/key`) OpenDAL backends in default builds, configurable via `[gcs]` / `VIXEL_GCS_*` and `[azblob]` / `VIXEL_AZBLOB_*`.
+- **Named Transform Presets & `presets_only` Mode**: Added `[presets]` in `AppConfig` so `/px/...` proxy URLs can reference `preset:<name>`, plus `presets_only = true` (`VIXEL_PRESETS_ONLY=true`) to reject arbitrary non-preset transforms with `403 Forbidden`.
+- **Graceful Upstream Fallback Images**: Added `fallback_image` and `fallback_cache_ttl_secs` (`VIXEL_FALLBACK_IMAGE`, `VIXEL_FALLBACK_CACHE_TTL_SECS`) to serve a placeholder image with `X-Vixel-Fallback: 1` and short-TTL `Cache-Control` on upstream `404`/`502` errors.
+- **Kubernetes Probes & Config Validation**: Added `/healthz` (liveness) and `/readyz` (readiness checking worker availability and `fs_root`) endpoints, plus `AppConfig::validate()` and `vixel-server config validate`.
+
 ## v0.8.0 — ThumbHash, Trim/Pad/Extend, Palette PNG & Byte Budgets
 
 **Released:** `v0.8.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.8.0) · [PR #33](https://github.com/TonPC64/vixel/pull/33))

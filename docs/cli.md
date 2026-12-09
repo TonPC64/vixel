@@ -72,4 +72,4 @@ Use `--blur <sigma>`, `--sharpen <sigma>`, `--watermark <text>`, and `--watermar
 
 The CLI applies EXIF orientation and converts wide-gamut ICC profiles (Display P3, AdobeRGB) to sRGB automatically. By default it strips metadata; pass `--keep-metadata` to preserve EXIF (with orientation reset to `1`) and embed the sRGB ICC profile. After it writes the output file, it prints the dimensions, format, size, and processing time.
 
-For all flags, run `vixel img process --help`. To load a TOML configuration file, use `vixel --config config.toml img process ...`. The short form is `-c`. [Example configuration](../config.example.toml)
+For all flags, run `vixel img process --help`. To load a TOML configuration file, use `vixel --config config.toml img process ...`. The short form is `-c`. To validate a server configuration file before deploying, run `vixel-server --config config.toml config validate`. [Example configuration](../config.example.toml)
