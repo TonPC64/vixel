@@ -101,15 +101,15 @@ The live demo processes images locally. It previews photos on selection, shows t
 
 ## Benchmark Overview
 
-The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.9.0` (`ghcr.io/tonpc64/vixel:latest`, 15.0 MB Alpine) using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0+` single-core `dhat` live-heap microbenchmarks:
+The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.10.0` (`ghcr.io/tonpc64/vixel:0.10.0`, 20.2 MB) using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0+` single-core `dhat` live-heap microbenchmarks:
 
 ![Real-Photo Throughput Comparison](docs/assets/bench-performance.svg)
 
 ![Memory Footprint & Container Size](docs/assets/bench-memory.svg)
 
-- **Cold JPEG resize (`v0.9.0`).** Vixel led both tests at **30.2 req/s** for 12 MP (**279.1 MB** peak, zero errors) and **106.5 req/s** for 1080p (vs `imgproxy` at **22.8 req/s** / `509.3 MB` peak on 12 MP and **98.1 req/s** on 1080p).
-- **Warm in-memory cache (`v0.9.0`).** Vixel served **23,356.4 req/s** at `6.00 ms` p99. `imageproxy` served `3,343.7 req/s` at `63.46 ms` p99.
-- **128 MiB burst (`v0.9.0`).** Vixel completed **14.1 req/s with zero errors** (`128.0 MB` peak) at concurrency 16. All four peers were OOM-killed before completing a request.
+- **Cold JPEG resize (`v0.10.0`).** Vixel led both tests at **30.9 req/s** for 12 MP (**287.0 MB** peak, zero errors) and **108.0 req/s** for 1080p (**151.3 MB** peak vs `imgproxy` at **23.3 req/s** / `481.0 MB` peak on 12 MP and **99.7 req/s** / `156.2 MB` on 1080p).
+- **Warm in-memory cache (`v0.10.0`).** Vixel served **24,091.3 req/s** at `5.78 ms` p99. `imageproxy` served `3,520.7 req/s` at `59.64 ms` p99.
+- **128 MiB burst (`v0.10.0`).** Vixel completed **14.8 req/s with zero errors** (`127.6 MB` peak) at concurrency 16. All four peers were OOM-killed before completing a request.
 - **Streaming PNG & animation live heap (`v0.7.0`, `dhat`).** Resizing a `6000×4000` (24 MP) RGBA PNG → `400×300` JPEG peaks at **3.29 MiB** (`3,369 KiB`, vs ~91.6 MiB raw); resizing a 100-frame `256×256` GIF → `128×128` Animated WebP peaks at **1.44 MiB** (`1,477 KiB`, vs ~25 MiB if all frames buffered).
 
 See the measured image digest, methodology, and full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).

@@ -4,14 +4,14 @@ Vixel automatically reads Linux cgroup v2 limits (`/sys/fs/cgroup/memory.max` an
 
 ## Benchmark Reference (4 vCPU Linux x86_64)
 
-Measured on `ghcr.io/tonpc64/vixel:0.9.0` (15.0 MB Alpine):
+Measured on `ghcr.io/tonpc64/vixel:0.10.0` (20.2 MB):
 
 | Workload | Container Limit | Throughput | p50 Latency | Peak cgroup RAM | Errors |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Cold 12 MP JPEG → 300×200 (`c=8`) | `--memory=512m` | **30.2 req/s** | 262.98 ms | **279.1 MB** | 0 |
-| Cold 1080p JPEG → 600×400 (`c=8`) | `--memory=512m` | **106.5 req/s** | 74.57 ms | **156.7 MB** | 0 |
-| Warm L1 RAM Cache (`c=64`) | `--memory=512m` | **23,356.4 req/s** | 2.61 ms | **156.7 MB** | 0 |
-| Burst 12 MP JPEG (`c=16`, no swap) | `--memory=128m` | **14.1 req/s** | 1,130.93 ms | **128.0 MB** | 0 |
+| Cold 12 MP JPEG → 300×200 (`c=8`) | `--memory=512m` | **30.9 req/s** | 257.86 ms | **287.0 MB** | 0 |
+| Cold 1080p JPEG → 600×400 (`c=8`) | `--memory=512m` | **108.0 req/s** | 73.59 ms | **151.3 MB** | 0 |
+| Warm L1 RAM Cache (`c=64`) | `--memory=512m` | **24,091.3 req/s** | 2.52 ms | **151.3 MB** | 0 |
+| Burst 12 MP JPEG (`c=16`, no swap) | `--memory=128m` | **14.8 req/s** | 1,080.24 ms | **127.6 MB** | 0 |
 
 ## Recommended Profiles
 
