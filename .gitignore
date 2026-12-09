@@ -6,3 +6,5 @@ config.local.toml
 /cache-data/
 /benchmarks/fixtures/
 /benchmarks/results/*.json
+__pycache__/
+*.pyc

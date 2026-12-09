@@ -37,7 +37,7 @@ Run `vixel-server` or the Docker image to transform images over HTTP, chain oper
 curl -fsS --data-binary @photo.heic http://localhost:8080/info
 ```
 
-[Server installation and usage](https://tonpc64.github.io/vixel/docs/server.html) · [API reference](https://tonpc64.github.io/vixel/docs/api.html) · [OpenAPI spec](docs/openapi.json) · [URL-signing SDKs (TS/Go/Python)](sdk/README.md) · [imgproxy migration guide](docs/migration-imgproxy.md) · [Container sizing guide](docs/sizing.md)
+[Server installation and usage](https://tonpc64.github.io/vixel/docs/server.html) · [API reference](https://tonpc64.github.io/vixel/docs/api.html) · [OpenAPI spec](docs/openapi.json) · [Helm chart](charts/vixel/README.md) · [Homebrew formula](Formula/vixel.rb) · [URL-signing SDKs (TS/Go/Python)](sdk/README.md) · [imgproxy migration guide](docs/migration-imgproxy.md) · [Container sizing guide](docs/sizing.md)
 
 ### Local CLI
 
@@ -95,7 +95,7 @@ Install the WASM package to resize and convert images in the browser. Call `imag
 npm install @tonpc64/vixel-wasm
 ```
 
-The live demo processes images locally. It previews photos on selection, shows the original dimensions and file size, and reports the dimensions and size of the downloadable output, encoding lossy and lossless WebP natively in pure Rust. [Live demo](https://tonpc64.github.io/vixel/) · [WASM installation and usage](https://tonpc64.github.io/vixel/docs/wasm.html) · [Example source](examples/wasm-web/)
+The live demo processes images locally. It previews photos on selection, shows the original dimensions and file size, and reports the dimensions and size of the downloadable output, encoding lossy and lossless WebP natively in pure Rust. [Live demo](https://tonpc64.github.io/vixel/) · [WASM installation and usage](https://tonpc64.github.io/vixel/docs/wasm.html) · [Example source](examples/wasm-web/) · [Edge templates (Workers / Deno / Vite)](examples/edge-templates/README.md)
 
 ---
 

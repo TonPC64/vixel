@@ -1,0 +1,17 @@
+{
+  "name": "vixel-vite-starter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tonpc64/vixel-wasm": "^0.9.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}
