@@ -38,6 +38,8 @@ jobs:
         run: |
           cargo fmt --manifest-path fuzz/Cargo.toml -- --check
           cargo check --manifest-path fuzz/Cargo.toml --bins
+      - name: Run Python URL-signing SDK tests
+        run: python3 -m unittest discover -s sdk/python -p "test_*.py" -v
 
   wasm:
     name: Build and smoke-test WebAssembly
@@ -63,6 +65,7 @@ jobs:
         run: |
           make wasm-npm
           node tests/wasm_smoke.mjs
+          node --test sdk/typescript/vixel-sign.test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: vixel-web

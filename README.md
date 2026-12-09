@@ -37,7 +37,7 @@ Run `vixel-server` or the Docker image to transform images over HTTP, chain oper
 curl -fsS --data-binary @photo.heic http://localhost:8080/info
 ```
 
-[Server installation and usage](https://tonpc64.github.io/vixel/docs/server.html) · [API reference](https://tonpc64.github.io/vixel/docs/api.html) · [OpenAPI spec](docs/openapi.json)
+[Server installation and usage](https://tonpc64.github.io/vixel/docs/server.html) · [API reference](https://tonpc64.github.io/vixel/docs/api.html) · [OpenAPI spec](docs/openapi.json) · [URL-signing SDKs (TS/Go/Python)](sdk/README.md) · [imgproxy migration guide](docs/migration-imgproxy.md) · [Container sizing guide](docs/sizing.md)
 
 ### Local CLI
 
