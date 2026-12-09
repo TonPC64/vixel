@@ -168,9 +168,9 @@ All published variants support Linux amd64 and arm64. Use a full version tag to 
 
 | Runtime | Tags |
 | --- | --- |
-| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.9.0-alpine`, `0.9.0-alpine3.24` |
-| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.9.0-alpine3.23` |
-| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.9.0` and `0.9.0-bookworm` |
+| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.9.1-alpine`, `0.9.1-alpine3.24` |
+| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.9.1-alpine3.23` |
+| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.9.1` and `0.9.1-bookworm` |
 
 Run these commands from the Vixel checkout to build the images locally or start the Compose stack. The `full` Compose profile adds Redis and MinIO.
 
