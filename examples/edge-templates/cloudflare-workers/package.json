@@ -8,7 +8,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@tonpc64/vixel-wasm": "^0.9.1"
+    "@tonpc64/vixel-wasm": "^0.10.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",

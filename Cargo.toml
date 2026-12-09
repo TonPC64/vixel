@@ -1,6 +1,6 @@
 [package]
 name = "vixel"
-version = "0.9.1"
+version = "0.10.0"
 default-run = "vixel"
 edition = "2024"
 rust-version = "1.88"
