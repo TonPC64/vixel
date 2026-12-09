@@ -152,6 +152,8 @@ vixel-server --config config.toml config validate
 vixel-server --config config.toml serve --port 8080
 vixel-server doctor
 ```
+
+To enable distributed tracing over OTLP/HTTP, set `VIXEL_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) to your collector endpoint (e.g., `http://localhost:4318/v1/traces`); when unset, OTLP export stays inactive with zero overhead.
 ```
 
 Use `bench` to measure HTTP throughput and latency against a running server. This example uses a signed proxy path from the previous section.
