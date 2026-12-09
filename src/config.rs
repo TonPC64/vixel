@@ -60,6 +60,10 @@ pub struct AppConfig {
 
     // Named Watermark Presets (for safe /px/... usage)
     pub watermarks: HashMap<String, WatermarkPreset>,
+
+    // Optional OpenTelemetry (OTLP) distributed tracing (requires `otlp` Cargo feature)
+    pub otlp_endpoint: Option<String>,
+    pub otlp_service_name: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +235,8 @@ impl AppConfig {
             presets: HashMap::new(),
             presets_only: false,
             watermarks: HashMap::new(),
+            otlp_endpoint: None,
+            otlp_service_name: "vixel".to_string(),
         }
     }
 
@@ -389,6 +395,19 @@ impl AppConfig {
                 root: std::env::var("VIXEL_AZBLOB_ROOT").ok(),
             });
         }
+        if let Ok(endpoint) = std::env::var("VIXEL_OTLP_ENDPOINT")
+            .or_else(|_| std::env::var("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
+            .or_else(|_| std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT"))
+            && !endpoint.trim().is_empty()
+        {
+            self.otlp_endpoint = Some(endpoint);
+        }
+        if let Ok(service_name) =
+            std::env::var("VIXEL_OTLP_SERVICE_NAME").or_else(|_| std::env::var("OTEL_SERVICE_NAME"))
+            && !service_name.trim().is_empty()
+        {
+            self.otlp_service_name = service_name;
+        }
     }
 
     /// Validates configuration invariants for `vixel-server config validate` and startup checks.
@@ -511,8 +530,15 @@ hmac_keys = ["h1"]
             std::env::set_var("VIXEL_L2_DISK_DIR", "/tmp/vixel-l2");
             std::env::set_var("VIXEL_REDIS_URL", "redis://127.0.0.1:6379");
             std::env::set_var("VIXEL_S3_BUCKET", "my-bucket");
+            std::env::set_var("VIXEL_OTLP_ENDPOINT", "http://127.0.0.1:4318/v1/traces");
+            std::env::set_var("VIXEL_OTLP_SERVICE_NAME", "vixel-edge");
         }
         let env_cfg = AppConfig::load(None, &sys).unwrap();
+        assert_eq!(
+            env_cfg.otlp_endpoint.as_deref(),
+            Some("http://127.0.0.1:4318/v1/traces")
+        );
+        assert_eq!(env_cfg.otlp_service_name, "vixel-edge");
         assert_eq!(env_cfg.workers, 5);
         assert_eq!(env_cfg.log_format, LogFormat::Json);
         assert_eq!(env_cfg.l1_cache_bytes, 32 * 1024 * 1024);
@@ -569,6 +595,8 @@ hmac_keys = ["h1"]
                 "VIXEL_L2_DISK_DIR",
                 "VIXEL_REDIS_URL",
                 "VIXEL_S3_BUCKET",
+                "VIXEL_OTLP_ENDPOINT",
+                "VIXEL_OTLP_SERVICE_NAME",
             ] {
                 std::env::remove_var(k);
             }

@@ -6,6 +6,9 @@ port = 8080
 # Set to 0 or omit to auto-detect from Docker cgroup cpu.max / host CPUs
 workers = 0
 log_format = "pretty" # "pretty" or "json"
+# Optional OpenTelemetry OTLP/HTTP trace export (enabled when endpoint is set via config or VIXEL_OTLP_ENDPOINT / OTEL_EXPORTER_OTLP_ENDPOINT)
+# otlp_endpoint = "http://localhost:4318/v1/traces"
+otlp_service_name = "vixel"
 
 # Memory & DoS Guardrails (auto-sized from cgroup memory.max if omitted)
 l1_cache_bytes = 268435456       # 256 MiB in-memory zero-copy Bytes cache

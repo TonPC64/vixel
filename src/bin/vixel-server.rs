@@ -95,7 +95,6 @@ fn main() -> anyhow::Result<()> {
                 cfg.workers = w;
             }
 
-            vixel::telemetry::init_tracing(cfg.log_format);
             let prom = vixel::telemetry::init_metrics();
 
             let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -104,7 +103,14 @@ fn main() -> anyhow::Result<()> {
                 .enable_all()
                 .build()?;
 
-            runtime.block_on(vixel::server::run_server(cfg, sys, prom))
+            runtime.block_on(async move {
+                let _tracing_guard = vixel::telemetry::init_tracing_with_otlp(
+                    cfg.log_format,
+                    cfg.otlp_endpoint.as_deref(),
+                    &cfg.otlp_service_name,
+                );
+                vixel::server::run_server(cfg, sys, prom).await
+            })
         }
         Commands::Sign { key, payload } => {
             let trimmed = payload.trim_start_matches('/');
