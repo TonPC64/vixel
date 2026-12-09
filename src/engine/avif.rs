@@ -29,10 +29,87 @@ pub fn looks_like_avif(bytes: &[u8]) -> bool {
     matches!(bytes.get(4..12), Some(b"ftypavif" | b"ftypavis"))
 }
 
+/// Validates that every ISO-BMFF box header in `slice` fits within `slice.len()`,
+/// preventing crafted 32/64-bit box sizes from triggering multi-gigabyte allocations in `avif-parse`.
+fn validate_isobmff_box_bounds(slice: &[u8], depth: u8) -> Result<(), AppError> {
+    if depth > 16 {
+        return Err(AppError::Processing("ISO-BMFF box nesting too deep".into()));
+    }
+    let mut offset = 0usize;
+    while offset < slice.len() {
+        let remaining = slice.len() - offset;
+        if remaining < 8 {
+            return Err(AppError::Processing("truncated ISO-BMFF box header".into()));
+        }
+        let size32 = u32::from_be_bytes([
+            slice[offset],
+            slice[offset + 1],
+            slice[offset + 2],
+            slice[offset + 3],
+        ]);
+        let box_type = &slice[offset + 4..offset + 8];
+        let (box_len, header_len) = match size32 {
+            0 => (remaining, 8usize),
+            1 => {
+                if remaining < 16 {
+                    return Err(AppError::Processing(
+                        "truncated 64-bit ISO-BMFF box header".into(),
+                    ));
+                }
+                let size64 = u64::from_be_bytes([
+                    slice[offset + 8],
+                    slice[offset + 9],
+                    slice[offset + 10],
+                    slice[offset + 11],
+                    slice[offset + 12],
+                    slice[offset + 13],
+                    slice[offset + 14],
+                    slice[offset + 15],
+                ]);
+                let len = usize::try_from(size64)
+                    .map_err(|_| AppError::Processing("oversized 64-bit ISO-BMFF box".into()))?;
+                if len < 16 {
+                    return Err(AppError::Processing(
+                        "invalid 64-bit ISO-BMFF box size".into(),
+                    ));
+                }
+                (len, 16usize)
+            }
+            2..=7 => {
+                return Err(AppError::Processing("invalid ISO-BMFF box size".into()));
+            }
+            n => (n as usize, 8usize),
+        };
+        if box_len > remaining {
+            return Err(AppError::Processing(
+                "ISO-BMFF box size exceeds container payload".into(),
+            ));
+        }
+        let payload = &slice[offset + header_len..offset + box_len];
+        match box_type {
+            b"meta" if payload.len() >= 4 => {
+                validate_isobmff_box_bounds(&payload[4..], depth + 1)?;
+            }
+            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"iprp" | b"ipco" | b"iref"
+            | b"dinf" => {
+                validate_isobmff_box_bounds(payload, depth + 1)?;
+            }
+            _ => {}
+        }
+        offset += box_len;
+    }
+    Ok(())
+}
+
+fn parse_avif_checked(bytes: &[u8]) -> Result<avif_parse::AvifData, AppError> {
+    validate_isobmff_box_bounds(bytes, 0)?;
+    avif_parse::read_avif(&mut Cursor::new(bytes))
+        .map_err(|e| AppError::Processing(format!("failed to parse AVIF container: {e}")))
+}
+
 /// Parses AVIF container and AV1 sequence header metadata without decoding AV1 tiles.
 pub(crate) fn sniff_avif_header(bytes: &[u8]) -> Result<AvifHeaderInfo, AppError> {
-    let avif = avif_parse::read_avif(&mut Cursor::new(bytes))
-        .map_err(|e| AppError::Processing(format!("failed to parse AVIF container: {e}")))?;
+    let avif = parse_avif_checked(bytes)?;
     let primary = avif
         .primary_item_metadata()
         .map_err(|e| AppError::Processing(format!("failed to parse AV1 header: {e}")))?;
@@ -248,8 +325,7 @@ pub(crate) fn decode_avif(
     sniffed_space: &'static str,
     max_alloc_bytes: u64,
 ) -> Result<PixelBuffer, AppError> {
-    let avif = avif_parse::read_avif(&mut Cursor::new(bytes))
-        .map_err(|e| AppError::Processing(format!("failed to parse AVIF container: {e}")))?;
+    let avif = parse_avif_checked(bytes)?;
     let max_pixels = max_alloc_bytes / 4;
     let color_pic = decode_av1_picture(&avif.primary_item, max_pixels)?;
     let mut buf = picture_to_rgb_or_luma(&color_pic.0)?;
@@ -407,6 +483,13 @@ mod tests {
         assert_eq!(buf_10_rgba.layout, ChannelLayout::Rgba8);
 
         assert!(sniff_avif_header(b"not-avif").is_err());
+        // Regression test for cargo-fuzz OOM reproducer: forged 4.29 GiB `ftyp` box size
+        let oom_repro = [
+            255, 255, 249, 64, 102, 116, 121, 112, 97, 118, 105, 115, 0, 0, 9, 9, 78,
+        ];
+        assert!(looks_like_avif(&oom_repro));
+        assert!(sniff_avif_header(&oom_repro).is_err());
+        assert!(decode_avif(&oom_repro, "srgb", 1024 * 1024).is_err());
         assert!(decode_avif(b"not-avif", "srgb", 1024 * 1024).is_err());
         assert!(decode_av1_picture(&[], 1024).is_err());
         assert!(decode_av1_picture(&[0xFF, 0x00, 0x01, 0x02], 1024).is_err());
