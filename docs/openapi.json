@@ -7,7 +7,7 @@
       "name": "MIT",
       "url": "https://github.com/TonPC64/vixel/blob/main/LICENSE"
     },
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "servers": [
     {
@@ -4227,6 +4227,20 @@
         }
       }
     },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Kubernetes liveness probe (`/healthz`)",
+        "operationId": "handle_healthz",
+        "responses": {
+          "200": {
+            "description": "Process is alive"
+          }
+        }
+      }
+    },
     "/info": {
       "post": {
         "tags": [
@@ -5071,6 +5085,23 @@
           },
           "403": {
             "description": "Invalid signature or SSRF/allowlist rejection"
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Kubernetes readiness probe (`/readyz`) checking worker capacity and optional `fs_root`",
+        "operationId": "handle_readyz",
+        "responses": {
+          "200": {
+            "description": "Server is ready to accept traffic"
+          },
+          "503": {
+            "description": "Server is overloaded or fs_root is unavailable"
           }
         }
       }

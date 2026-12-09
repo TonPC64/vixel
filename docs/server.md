@@ -91,7 +91,7 @@ curl -fsSG http://localhost:8080/pipeline \
   ]' -o final.webp
 ```
 
-The transform endpoints are `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/thumbnail`, `/rotate`, `/autorotate`, `/flip`, `/flop`, `/blur`, `/sharpen`, `/grayscale`, `/watermark`, `/watermarkimage`, `/blurhash`, and `/convert`. Use `/health` for a status check and `/metrics` for Prometheus metrics.
+The transform endpoints are `/resize`, `/fit`, `/enlarge`, `/crop`, `/smartcrop`, `/extract`, `/thumbnail`, `/rotate`, `/autorotate`, `/flip`, `/flop`, `/blur`, `/sharpen`, `/grayscale`, `/watermark`, `/watermarkimage`, `/blurhash`, `/thumbhash`, and `/convert`. Use `/health` for detailed runtime telemetry, `/healthz` and `/readyz` for Kubernetes liveness and readiness probes, and `/metrics` for Prometheus metrics.
 
 ## Serve a mounted image directory
 
@@ -137,7 +137,9 @@ Use comma-separated options before the source URL.
 - Use `q80` for quality, `mb:<bytes>` for `max_bytes` bounded-quality convergence, `lossless` for lossless WebP (VP8L), `keepmeta` to preserve EXIF/ICC metadata, `lqip` for a compact 32×32 `q40` placeholder image, `r90`, `r180`, or `r270` to rotate, and `fh` or `fv` to flip. Filters and overlays include `blur:2.5`, `sharpen:1.2`, `grayscale`, and `wm:<preset>` (or `wm:<preset>:<opacity>:<pos>:<dx>:<dy>:<scale>` for text or image overlays).
 - Output formats include `jpeg`, `png`, `webp`, `avif`, `gif`, `tiff`, `blurhash` (or `blurhash:<1..9>x<1..9>`), and `thumbhash` (returned as `text/plain; charset=utf-8`; `/info?thumbhash=true` also includes `"thumbhash"` in JSON). Use `auto` to negotiate WebP or AVIF via RFC 9110 `Accept` quality-factor (`q=`) weights when enabled in the server configuration (`Vary: Accept` is attached automatically).
 - Wide-gamut inputs (Display P3, AdobeRGB, Rec.2020) are automatically converted to sRGB during decode and reported in `/info` (`"space"`).
-- Sources can be HTTP URLs, paths such as `fs:///banner.jpg` under the configured filesystem root, or S3 URLs such as `s3://bucket/key.jpg`.
+- Sources can be HTTP URLs, paths such as `fs:///banner.jpg` under the configured filesystem root, S3 URLs (`s3://bucket/key.jpg`), Google Cloud Storage URLs (`gs://bucket/key.jpg`, configured via `[gcs]` / `VIXEL_GCS_*`), or Azure Blob Storage URLs (`azblob://container/key.jpg`, configured via `[azblob]` / `VIXEL_AZBLOB_*`).
+- Named proxy presets can be defined under `[presets]` (e.g. `avatar = "128x128,smart,webp,q80"`) and referenced as `preset:avatar` (optionally combined with extra tokens). Set `presets_only = true` (`VIXEL_PRESETS_ONLY=true`) to reject arbitrary non-preset transforms with `403 Forbidden`.
+- Configure `fallback_image` (`VIXEL_FALLBACK_IMAGE`) and `fallback_cache_ttl_secs` (`VIXEL_FALLBACK_CACHE_TTL_SECS`) to serve a placeholder image with `X-Vixel-Fallback: 1` and a short-TTL `Cache-Control` header instead of `404`/`502` on missing or failed upstream fetches.
 
 Setting `VIXEL_HMAC_KEYS` disables unsigned proxy paths by default. On trusted internal networks, set `VIXEL_ALLOW_UNSIGNED=true` to allow `/px/unsafe/{options}/{source}`.
 
@@ -146,8 +148,10 @@ Setting `VIXEL_HMAC_KEYS` disables unsigned proxy paths by default. On trusted i
 Use `--config` or `-C` to load a custom TOML file. [Example configuration](../config.example.toml)
 
 ```sh
+vixel-server --config config.toml config validate
 vixel-server --config config.toml serve --port 8080
 vixel-server doctor
+```
 ```
 
 Use `bench` to measure HTTP throughput and latency against a running server. This example uses a signed proxy path from the previous section.
@@ -162,9 +166,9 @@ All published variants support Linux amd64 and arm64. Use a full version tag to 
 
 | Runtime | Tags |
 | --- | --- |
-| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.7.0-alpine`, `0.7.0-alpine3.24` |
-| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.7.0-alpine3.23` |
-| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.7.0` and `0.7.0-bookworm` |
+| Alpine 3.24 | `latest`, `alpine`, `alpine3.24`, `0.9.0-alpine`, `0.9.0-alpine3.24` |
+| Other Alpine versions | `alpine3.23`, `alpine3.22`, `alpine3.21`, and versioned tags such as `0.9.0-alpine3.23` |
+| Debian Distroless | `debian`, `bookworm`, and versioned tags such as `0.9.0` and `0.9.0-bookworm` |
 
 Run these commands from the Vixel checkout to build the images locally or start the Compose stack. The `full` Compose profile adds Redis and MinIO.
 

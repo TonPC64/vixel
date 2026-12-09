@@ -25,7 +25,7 @@ Fast, low-memory image processing in Rust for HTTP services, local files, and we
 
 ## Usage guides
 
-Vixel 0.8.0 adds **ThumbHash** placeholders, border **Trim / Pad / Extend**, **8-bit indexed palette PNG quantization** (`PLTE` + `tRNS`), **strict `max_bytes` byte-budget convergence** + perceptual SSIM `auto_quality`, and a code-derived **OpenAPI 3.1** specification (`/openapi.json`) — building on pure-Rust AVIF (`avif-parse` + `rav1d`) and feature-gated JPEG XL (`.jxl`) decoders, row-by-row streaming PNG decode + resize, streaming O(single-frame) animated GIF/WebP resizing, SmartCrop v2, sandboxed `.svg`/`.svgz` rasterization, BlurHash, pure-Rust lossy WebP, RFC 9110 `Accept` `q=` negotiation, ICC conversion (`moxcms`), L1-cached watermarks, and HEIC/HEIF still-photo support. You can inspect source dimensions and convert assets to JPEG, PNG, WebP, AVIF, GIF, TIFF, BlurHash, or ThumbHash. [Release notes](https://tonpc64.github.io/vixel/docs/releases.html)
+Vixel 0.9.0 adds **Google Cloud Storage (`gs://`)** and **Azure Blob Storage (`azblob://`)** backends, **named transform `[presets]`** + strict `presets_only` mode, **graceful `fallback_image` responses**, **Kubernetes `/healthz` & `/readyz` probes**, and `vixel-server config validate` — building on **ThumbHash**, border **Trim / Pad / Extend**, **8-bit indexed palette PNG quantization**, **strict `max_bytes` byte-budget convergence** + perceptual SSIM `auto_quality`, **OpenAPI 3.1** (`/openapi.json`), pure-Rust AVIF & JPEG XL decoders, streaming PNG & animated GIF/WebP resizing, SmartCrop v2, sandboxed `.svg`/`.svgz` rasterization, BlurHash, pure-Rust lossy WebP, RFC 9110 `Accept` `q=` negotiation, ICC conversion (`moxcms`), L1-cached watermarks, and HEIC/HEIF still-photo support. You can inspect source dimensions and convert assets to JPEG, PNG, WebP, AVIF, GIF, TIFF, BlurHash, or ThumbHash. [Release notes](https://tonpc64.github.io/vixel/docs/releases.html)
 
 The server and CLI report format, color space, channels, alpha, and orientation alongside dimensions. The server can chain HTTP transforms. The CLI applies its transform flags to local files in a fixed order. The WASM package exposes aspect-ratio-preserving resize, transform operations, header metadata, and pixel output for custom encoders.
 
@@ -101,15 +101,15 @@ The live demo processes images locally. It previews photos on selection, shows t
 
 ## Benchmark Overview
 
-The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.8.0` using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0+` single-core `dhat` live-heap microbenchmarks:
+The 4-vCPU Linux `x86_64` container shootout below was measured on `v0.9.0` (`ghcr.io/tonpc64/vixel:latest`, 15.0 MB Alpine) using camera JPEGs from `picsum.photos` (JPEG quality 82, 512 MiB memory limit), alongside `v0.7.0+` single-core `dhat` live-heap microbenchmarks:
 
 ![Real-Photo Throughput Comparison](docs/assets/bench-performance.svg)
 
 ![Memory Footprint & Container Size](docs/assets/bench-memory.svg)
 
-- **Cold JPEG resize (`v0.8.0`).** Vixel led both tests at **31.4 req/s** for 12 MP (**282.1 MB** peak, zero errors) and **109.9 req/s** for 1080p (vs `imgproxy` at **23.0 req/s** / `506.5 MB` peak on 12 MP and **99.8 req/s** on 1080p).
-- **Warm in-memory cache (`v0.8.0`).** Vixel served **24,075.7 req/s** at `5.76 ms` p99. `imageproxy` served `3,349.5 req/s` at `63.13 ms` p99.
-- **128 MiB burst (`v0.8.0`).** Vixel completed **14.5 req/s with zero errors** (`127.5 MB` peak) at concurrency 16. All four peers were OOM-killed before completing a request.
+- **Cold JPEG resize (`v0.9.0`).** Vixel led both tests at **30.2 req/s** for 12 MP (**279.1 MB** peak, zero errors) and **106.5 req/s** for 1080p (vs `imgproxy` at **22.8 req/s** / `509.3 MB` peak on 12 MP and **98.1 req/s** on 1080p).
+- **Warm in-memory cache (`v0.9.0`).** Vixel served **23,356.4 req/s** at `6.00 ms` p99. `imageproxy` served `3,343.7 req/s` at `63.46 ms` p99.
+- **128 MiB burst (`v0.9.0`).** Vixel completed **14.1 req/s with zero errors** (`128.0 MB` peak) at concurrency 16. All four peers were OOM-killed before completing a request.
 - **Streaming PNG & animation live heap (`v0.7.0`, `dhat`).** Resizing a `6000×4000` (24 MP) RGBA PNG → `400×300` JPEG peaks at **3.29 MiB** (`3,369 KiB`, vs ~91.6 MiB raw); resizing a 100-frame `256×256` GIF → `128×128` Animated WebP peaks at **1.44 MiB** (`1,477 KiB`, vs ~25 MiB if all frames buffered).
 
 See the measured image digest, methodology, and full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
