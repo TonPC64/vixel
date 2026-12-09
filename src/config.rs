@@ -291,6 +291,12 @@ impl AppConfig {
         {
             self.max_src_bytes = mb * 1024 * 1024;
         }
+        parse_env_u32("VIXEL_MAX_SRC_DIMENSION", &mut self.max_src_dimension);
+        parse_env_u64("VIXEL_MAX_SRC_PIXELS", &mut self.max_src_pixels);
+        parse_env_u32("VIXEL_MAX_ANIMATION_FRAMES", &mut self.max_animation_frames);
+        parse_env_u64("VIXEL_MAX_ANIMATION_PIXELS", &mut self.max_animation_pixels);
+        parse_env_u64("VIXEL_ANIMATION_TIMEOUT_MS", &mut self.animation_timeout_ms);
+        parse_env_u64("VIXEL_QUEUE_TIMEOUT_MS", &mut self.queue_timeout_ms);
         if let Ok(v) = std::env::var("VIXEL_HMAC_KEYS") {
             self.hmac_keys = v
                 .split(',')
@@ -326,7 +332,26 @@ impl AppConfig {
             self.auto_webp = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
         }
         if let Ok(v) = std::env::var("VIXEL_AUTO_AVIF") {
-            self.auto_avif = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+            self.auto_avif = parse_bool_flag(&v);
+        }
+        if let Ok(v) = std::env::var("VIXEL_DEFAULT_QUALITY")
+            && let Ok(q) = v.parse::<u8>()
+        {
+            self.default_quality = q;
+        }
+        if let Ok(v) = std::env::var("VIXEL_STRIP_METADATA") {
+            self.strip_metadata = parse_bool_flag(&v);
+        }
+        if let Ok(v) = std::env::var("VIXEL_CACHE_CONTROL")
+            && !v.trim().is_empty()
+        {
+            self.cache_control = v;
+        }
+        parse_env_u64("VIXEL_HTTP_TIMEOUT_SECS", &mut self.http_timeout_secs);
+        if let Ok(v) = std::env::var("VIXEL_HTTP_USER_AGENT")
+            && !v.trim().is_empty()
+        {
+            self.http_user_agent = v;
         }
         if let Ok(v) = std::env::var("VIXEL_FS_ROOT")
             && !v.trim().is_empty()
@@ -349,6 +374,12 @@ impl AppConfig {
         if let Ok(v) = std::env::var("VIXEL_L2_DISK_DIR") {
             self.l2_cache.disk_dir = PathBuf::from(v);
         }
+        parse_env_u64("VIXEL_L2_TTL_SECS", &mut self.l2_cache.ttl_secs);
+        if let Ok(v) = std::env::var("VIXEL_L2_S3_PREFIX")
+            && !v.trim().is_empty()
+        {
+            self.l2_cache.s3_prefix = v;
+        }
         if let Ok(v) = std::env::var("VIXEL_REDIS_URL") {
             self.l2_cache.redis_url = Some(v);
         }
@@ -370,8 +401,17 @@ impl AppConfig {
         {
             self.fallback_image = Some(v);
         }
+        parse_env_u64(
+            "VIXEL_FALLBACK_CACHE_TTL_SECS",
+            &mut self.fallback_cache_ttl_secs,
+        );
+        if let Ok(v) = std::env::var("VIXEL_PRESETS")
+            && !v.trim().is_empty()
+        {
+            self.presets.extend(parse_presets_env(&v));
+        }
         if let Ok(v) = std::env::var("VIXEL_PRESETS_ONLY") {
-            self.presets_only = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+            self.presets_only = parse_bool_flag(&v);
         }
         if let Ok(bucket) = std::env::var("VIXEL_GCS_BUCKET")
             && !bucket.is_empty()
@@ -440,6 +480,44 @@ impl AppConfig {
         }
         Ok(())
     }
+}
+
+fn parse_bool_flag(v: &str) -> bool {
+    matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+}
+
+fn parse_env_u32(name: &str, target: &mut u32) {
+    if let Ok(v) = std::env::var(name)
+        && let Ok(parsed) = v.parse::<u32>()
+    {
+        *target = parsed;
+    }
+}
+
+fn parse_env_u64(name: &str, target: &mut u64) {
+    if let Ok(v) = std::env::var(name)
+        && let Ok(parsed) = v.parse::<u64>()
+    {
+        *target = parsed;
+    }
+}
+
+fn parse_presets_env(raw: &str) -> HashMap<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('{')
+        && let Ok(map) = serde_json::from_str::<HashMap<String, String>>(trimmed)
+    {
+        return map;
+    }
+    trimmed
+        .split(';')
+        .filter_map(|entry| {
+            let (name, spec) = entry.split_once('=')?;
+            let name = name.trim();
+            let spec = spec.trim();
+            (!name.is_empty() && !spec.is_empty()).then(|| (name.to_string(), spec.to_string()))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -532,8 +610,45 @@ hmac_keys = ["h1"]
             std::env::set_var("VIXEL_S3_BUCKET", "my-bucket");
             std::env::set_var("VIXEL_OTLP_ENDPOINT", "http://127.0.0.1:4318/v1/traces");
             std::env::set_var("VIXEL_OTLP_SERVICE_NAME", "vixel-edge");
+            std::env::set_var("VIXEL_MAX_SRC_DIMENSION", "4096");
+            std::env::set_var("VIXEL_MAX_SRC_PIXELS", "25000000");
+            std::env::set_var("VIXEL_MAX_ANIMATION_FRAMES", "120");
+            std::env::set_var("VIXEL_MAX_ANIMATION_PIXELS", "50000000");
+            std::env::set_var("VIXEL_ANIMATION_TIMEOUT_MS", "15000");
+            std::env::set_var("VIXEL_QUEUE_TIMEOUT_MS", "2500");
+            std::env::set_var("VIXEL_DEFAULT_QUALITY", "75");
+            std::env::set_var("VIXEL_STRIP_METADATA", "false");
+            std::env::set_var("VIXEL_CACHE_CONTROL", "public, max-age=3600");
+            std::env::set_var("VIXEL_HTTP_TIMEOUT_SECS", "20");
+            std::env::set_var("VIXEL_HTTP_USER_AGENT", "vixel-custom/1.0");
+            std::env::set_var("VIXEL_L2_TTL_SECS", "43200");
+            std::env::set_var("VIXEL_L2_S3_PREFIX", "custom-prefix/");
+            std::env::set_var("VIXEL_FALLBACK_CACHE_TTL_SECS", "30");
+            std::env::set_var("VIXEL_PRESETS", "thumb=150x150,webp;card=400x300,cover");
         }
         let env_cfg = AppConfig::load(None, &sys).unwrap();
+        assert_eq!(env_cfg.max_src_dimension, 4096);
+        assert_eq!(env_cfg.max_src_pixels, 25_000_000);
+        assert_eq!(env_cfg.max_animation_frames, 120);
+        assert_eq!(env_cfg.max_animation_pixels, 50_000_000);
+        assert_eq!(env_cfg.animation_timeout_ms, 15_000);
+        assert_eq!(env_cfg.queue_timeout_ms, 2_500);
+        assert_eq!(env_cfg.default_quality, 75);
+        assert!(!env_cfg.strip_metadata);
+        assert_eq!(env_cfg.cache_control, "public, max-age=3600");
+        assert_eq!(env_cfg.http_timeout_secs, 20);
+        assert_eq!(env_cfg.http_user_agent, "vixel-custom/1.0");
+        assert_eq!(env_cfg.l2_cache.ttl_secs, 43_200);
+        assert_eq!(env_cfg.l2_cache.s3_prefix, "custom-prefix/");
+        assert_eq!(env_cfg.fallback_cache_ttl_secs, 30);
+        assert_eq!(
+            env_cfg.presets.get("thumb").map(String::as_str),
+            Some("150x150,webp")
+        );
+        assert_eq!(
+            env_cfg.presets.get("card").map(String::as_str),
+            Some("400x300,cover")
+        );
         assert_eq!(
             env_cfg.otlp_endpoint.as_deref(),
             Some("http://127.0.0.1:4318/v1/traces")
@@ -562,6 +677,7 @@ hmac_keys = ["h1"]
         bad_cfg.default_quality = 0;
         assert!(bad_cfg.validate().is_err());
         bad_cfg.default_quality = 80;
+        bad_cfg.presets.clear();
         bad_cfg.presets_only = true;
         assert!(bad_cfg.validate().is_err());
         bad_cfg
@@ -597,6 +713,21 @@ hmac_keys = ["h1"]
                 "VIXEL_S3_BUCKET",
                 "VIXEL_OTLP_ENDPOINT",
                 "VIXEL_OTLP_SERVICE_NAME",
+                "VIXEL_MAX_SRC_DIMENSION",
+                "VIXEL_MAX_SRC_PIXELS",
+                "VIXEL_MAX_ANIMATION_FRAMES",
+                "VIXEL_MAX_ANIMATION_PIXELS",
+                "VIXEL_ANIMATION_TIMEOUT_MS",
+                "VIXEL_QUEUE_TIMEOUT_MS",
+                "VIXEL_DEFAULT_QUALITY",
+                "VIXEL_STRIP_METADATA",
+                "VIXEL_CACHE_CONTROL",
+                "VIXEL_HTTP_TIMEOUT_SECS",
+                "VIXEL_HTTP_USER_AGENT",
+                "VIXEL_L2_TTL_SECS",
+                "VIXEL_L2_S3_PREFIX",
+                "VIXEL_FALLBACK_CACHE_TTL_SECS",
+                "VIXEL_PRESETS",
             ] {
                 std::env::remove_var(k);
             }
