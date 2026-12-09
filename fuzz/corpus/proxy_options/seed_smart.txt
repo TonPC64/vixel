@@ -1,0 +1,1 @@
+300x200,smart,fp:0.5:0.5,q82,webp,wm:wm:0.6:southeast:8:8:0.05
