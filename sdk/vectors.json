@@ -1,0 +1,34 @@
+[
+  {
+    "name": "http_smart_resize",
+    "key": "super-secret-key",
+    "options": "300x200,smart,q82",
+    "source": "https://picsum.photos/id/1025/1600/1200.jpg",
+    "signature": "sYIfKzxpkr1DsN3GPQAGgH8ZjkmZIB56UlvvgxPHS8E",
+    "path": "/px/sYIfKzxpkr1DsN3GPQAGgH8ZjkmZIB56UlvvgxPHS8E/300x200,smart,q82/https://picsum.photos/id/1025/1600/1200.jpg"
+  },
+  {
+    "name": "preset_s3_source",
+    "key": "super-secret-key",
+    "options": "preset:avatar",
+    "source": "s3://media/users/42.png",
+    "signature": "D3ufkX_bRrFd3h52Ey2n-pjFMhdHaKhpXky2sD7NJ_8",
+    "path": "/px/D3ufkX_bRrFd3h52Ey2n-pjFMhdHaKhpXky2sD7NJ_8/preset:avatar/s3://media/users/42.png"
+  },
+  {
+    "name": "gcs_focal_point_leading_slash",
+    "key": "rollover-key-2026",
+    "options": "/400x300,cover,fp:0.8:0.2,webp",
+    "source": "gs://bucket/hero.jpg",
+    "signature": "PY_wFEsAJO5wBuADZt2dZK6--9NZk_ABbMbkYz6tq-g",
+    "path": "/px/PY_wFEsAJO5wBuADZt2dZK6--9NZk_ABbMbkYz6tq-g/400x300,cover,fp:0.8:0.2,webp/gs://bucket/hero.jpg"
+  },
+  {
+    "name": "unicode_query_pad",
+    "key": "unicode-key-🔑",
+    "options": "128x128,pad,bg:ffffff",
+    "source": "https://cdn.example.com/café.png?v=2&size=lg",
+    "signature": "RlhizUiUYqSl-f9k0H29-m-4hL6bwkiC88ivktGZ2TE",
+    "path": "/px/RlhizUiUYqSl-f9k0H29-m-4hL6bwkiC88ivktGZ2TE/128x128,pad,bg:ffffff/https://cdn.example.com/café.png?v=2&size=lg"
+  }
+]
