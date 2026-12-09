@@ -392,12 +392,16 @@ jobs:
           pattern: bin-*
           path: artifacts
           merge-multiple: true
-      - name: Generate SHA256SUMS.txt
+      - name: Generate SHA256SUMS.txt and Homebrew formula
         working-directory: artifacts
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           cp ../install.sh ../install.ps1 .
           sha256sum vixel-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          chmod +x ../scripts/render-homebrew-formula.sh
+          ../scripts/render-homebrew-formula.sh "$RELEASE_TAG" SHA256SUMS.txt > vixel.rb
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -446,6 +450,23 @@ jobs:
               --generate-notes \
               --notes "$NOTES_HEADER"
           fi
+      - name: Update Homebrew tap (if HOMEBREW_TAP_TOKEN is configured)
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::notice::Set HOMEBREW_TAP_TOKEN to auto-push Formula/vixel.rb to TonPC64/homebrew-tap."
+            exit 0
+          fi
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/TonPC64/homebrew-tap.git" /tmp/homebrew-tap
+          mkdir -p /tmp/homebrew-tap/Formula
+          cp artifacts/vixel.rb /tmp/homebrew-tap/Formula/vixel.rb
+          cd /tmp/homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/vixel.rb
+          git diff --cached --quiet || (git commit -m "vixel ${RELEASE_TAG}" && git push)
 
   publish-npm:
     name: Publish Browser Package to npm

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: vixel
+description: High-velocity, minimal-memory Pure-Rust HTTP image processor and signed proxy
+type: application
+version: 0.1.0
+appVersion: "0.9.1"
+home: https://tonpc64.github.io/vixel/
+sources:
+  - https://github.com/TonPC64/vixel
+keywords:
+  - image-proxy
+  - resize
+  - webp
+  - avif
+  - rust
+maintainers:
+  - name: Chanwit Piromplad
