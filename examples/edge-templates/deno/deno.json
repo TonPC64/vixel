@@ -3,6 +3,6 @@
     "start": "deno run --allow-net --allow-read main.ts"
   },
   "imports": {
-    "@tonpc64/vixel-wasm": "npm:@tonpc64/vixel-wasm@^0.9.1"
+    "@tonpc64/vixel-wasm": "npm:@tonpc64/vixel-wasm@^0.10.0"
   }
 }

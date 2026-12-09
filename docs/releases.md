@@ -2,6 +2,15 @@
 
 Detailed release history for **`TonPC64/vixel`**, covering pure-Rust codec additions, API changes, memory/throughput improvements, and container releases. For step-by-step release instructions, see the [Publish & Release Guide](https://github.com/TonPC64/vixel/blob/main/docs/release.md).
 
+## v0.10.0 — Hardening, Fuzzing & Ecosystem DX
+
+**Released:** `v0.10.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.10.0) · [PR #58](https://github.com/TonPC64/vixel/pull/58) · [PR #61](https://github.com/TonPC64/vixel/pull/61) · [PR #62](https://github.com/TonPC64/vixel/pull/62) · [PR #63](https://github.com/TonPC64/vixel/pull/63) · [PR #64](https://github.com/TonPC64/vixel/pull/64))
+
+### Highlights in v0.10.0
+- **Continuous `cargo-fuzz` Suite & AVIF OOM Fix ([#26](https://github.com/TonPC64/vixel/issues/26))**: Added `fuzz/` (`sniff_header`, `proxy_options`, `icc_extract`, `svg_sanitize`, `decode_image`) + nightly CI workflow, and fixed an ISO-BMFF box-bounds OOM DoS in `avif-parse` uncovered by the fuzzer.
+- **Zero-Dependency `vixel-sdk` & Migration / Sizing Guides ([#27](https://github.com/TonPC64/vixel/issues/27))**: Added TypeScript/Node (`@tonpc64/vixel-sdk`), Go (`github.com/TonPC64/vixel/sdk/go`), and Python (`vixel-sdk`) HMAC-SHA256 signing SDKs verified against `vixel-server sign` golden vectors, plus the [imgproxy Migration Guide](migration-imgproxy.md) and [Container Sizing Guide](sizing.md).
+- **Helm Chart, Homebrew Automation & Edge WASM Templates ([#28](https://github.com/TonPC64/vixel/issues/28))**: Added `charts/vixel` (cgroup-aware defaults, `/healthz` + `/readyz` probes, numeric non-root `runAsUser: 65532`, HPA/PDB, Prometheus `ServiceMonitor`), automated `Formula/vixel.rb` generation in `release.yml`, and Cloudflare Workers, Deno, and Vite starter templates for `@tonpc64/vixel-wasm`.
+
 ## v0.9.1 — OTLP Distributed Tracing & Complete Env Config
 
 **Released:** `v0.9.1` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.9.1) · [PR #55](https://github.com/TonPC64/vixel/pull/55) · [PR #56](https://github.com/TonPC64/vixel/pull/56))

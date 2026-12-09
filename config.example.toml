@@ -37,7 +37,7 @@ allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 
 
 # Sources & Optional SVG Fonts
 http_timeout_secs = 15
-http_user_agent = "vixel/0.9.1"
+http_user_agent = "vixel/0.10.0"
 # fs_root = "/var/lib/vixel/images"
 # svg_fonts_dir = "/etc/vixel/fonts"   # Opt-in .ttf/.otf/.ttc directory for SVG <text> rendering
 # fallback_image = "/etc/vixel/fallback.jpg" # Local path, fs:///..., s3://..., gs://..., azblob://..., or allowlisted URL
