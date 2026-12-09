@@ -2,6 +2,14 @@
 
 Detailed release history for **`TonPC64/vixel`**, covering pure-Rust codec additions, API changes, memory/throughput improvements, and container releases. For step-by-step release instructions, see the [Publish & Release Guide](https://github.com/TonPC64/vixel/blob/main/docs/release.md).
 
+## v0.9.1 — OTLP Distributed Tracing & Complete Env Config
+
+**Released:** `v0.9.1` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.9.1) · [PR #55](https://github.com/TonPC64/vixel/pull/55) · [PR #56](https://github.com/TonPC64/vixel/pull/56))
+
+### Highlights in v0.9.1
+- **OpenTelemetry OTLP/HTTP Distributed Tracing ([#24](https://github.com/TonPC64/vixel/issues/24))**: Added `otlp` Cargo feature (enabled in `default`, toggleable via `--no-default-features`) using `opentelemetry-otlp` (`http-proto` + `reqwest-rustls`), activated at runtime via `VIXEL_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `VIXEL_OTLP_SERVICE_NAME` / `OTEL_SERVICE_NAME` with zero overhead when unset and clean span flushing on shutdown.
+- **Complete `VIXEL_*` Environment Config Overrides**: Added env overrides for all remaining `AppConfig` fields (`VIXEL_MAX_SRC_DIMENSION`, `VIXEL_MAX_SRC_PIXELS`, `VIXEL_MAX_ANIMATION_FRAMES`, `VIXEL_MAX_ANIMATION_PIXELS`, `VIXEL_ANIMATION_TIMEOUT_MS`, `VIXEL_QUEUE_TIMEOUT_MS`, `VIXEL_DEFAULT_QUALITY`, `VIXEL_STRIP_METADATA`, `VIXEL_CACHE_CONTROL`, `VIXEL_HTTP_TIMEOUT_SECS`, `VIXEL_HTTP_USER_AGENT`, `VIXEL_L2_TTL_SECS`, `VIXEL_L2_S3_PREFIX`, `VIXEL_FALLBACK_CACHE_TTL_SECS`, and `VIXEL_PRESETS`).
+
 ## v0.9.0 — CDN Protocol & Multi-Cloud Ops
 
 **Released:** `v0.9.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.9.0) · [PR #53](https://github.com/TonPC64/vixel/pull/53))
