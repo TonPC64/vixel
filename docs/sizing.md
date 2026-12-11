@@ -2,6 +2,25 @@
 
 Vixel automatically reads Linux cgroup v2 limits (`/sys/fs/cgroup/memory.max` and `cpu.max`) at startup to size its worker pool, L1 cache, and concurrent pixel-budget semaphore. You can run Vixel out of the box with zero flags, or tune the budgets explicitly using `VIXEL_*` environment variables.
 
+## How Cache, Pixel Budget, and Runtime Overhead Fit Together
+
+Vixel's two primary memory budgets can be occupied **concurrently**:
+
+1. **`l1_cache_bytes` (`VIXEL_CACHE_MEMORY_MB`)**: In-memory zero-copy `Bytes` cache for hot encoded responses.
+2. **`pixel_budget_bytes` (`VIXEL_PIXEL_BUDGET_MB`)**: Byte-weighted semaphore capping in-flight decoded RGBA/frame pixel buffers across concurrent requests.
+3. **Process & Runtime Overhead**: Binary/shared-library pages, Tokio async runtime, `workers` blocking threads, HTTP/TLS sockets, compressed source/output buffers, and `mimalloc` allocator overhead (~25% headroom recommended).
+
+Because `l1_cache_bytes + pixel_budget_bytes + overhead` must stay below your Kubernetes `resources.limits.memory` (or Docker `--memory`) to avoid cgroup OOM kills, Vixel's cgroup auto-tuning allocates **25% of `memory.max`** to `l1_cache_bytes` and **50% of `memory.max`** to `pixel_budget_bytes` (75% combined, 25% headroom).
+
+| Container Memory Limit | Auto-Tuned `l1_cache_bytes` | Auto-Tuned `pixel_budget_bytes` | Combined Budget | Runtime Headroom |
+| --- | ---: | ---: | ---: | ---: |
+| `128 MiB` | `32 MiB` | `64 MiB` | `96 MiB` | `32 MiB` |
+| `256 MiB` | `64 MiB` | `128 MiB` | `192 MiB` | `64 MiB` |
+| `512 MiB` (Helm default) | `128 MiB` | `256 MiB` | `384 MiB` | `128 MiB` |
+| `1 GiB` | `256 MiB` | `512 MiB` | `768 MiB` | `256 MiB` |
+
+> **Tip:** Leave `l1_cache_bytes` and `pixel_budget_bytes` unset in [config.example.toml](../config.example.toml) and container deployments so cgroup auto-tuning adapts automatically when `resources.limits.memory` changes.
+
 ## Benchmark Reference (4 vCPU Linux x86_64)
 
 Measured on `ghcr.io/tonpc64/vixel:0.10.0` (20.2 MB):
@@ -46,9 +65,9 @@ VIXEL_QUEUE_TIMEOUT_MS=5000
 
 - Absorbs concurrent 12 MP camera photo bursts and animated GIF/WebP resizes while maintaining a healthy `64 MiB` zero-copy L1 hot cache.
 
-### 3. High-Throughput Origin / CDN Shield (`512 MiB` – `1 GiB+` RAM)
+### 3. High-Throughput Origin / CDN Shield (`1 GiB+` RAM)
 
-Recommended when serving high-concurrency cold traffic or keeping hot thumbnails in RAM:
+Recommended when serving high-concurrency cold traffic or keeping hot thumbnails in RAM (`256 MiB` L1 + `512 MiB` pixel budget = `768 MiB` combined, leaving `256 MiB+` runtime headroom):
 
 ```env
 # Leave VIXEL_WORKERS=0 to auto-detect from cgroup cpu.max

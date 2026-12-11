@@ -243,9 +243,17 @@ impl AppConfig {
     pub fn load(config_path: Option<&Path>, sys: &SystemResources) -> anyhow::Result<Self> {
         let mut cfg = if let Some(path) = config_path {
             let content = fs::read_to_string(path)?;
+            let raw: toml::Table = toml::from_str(&content)?;
             let mut parsed: AppConfig = toml::from_str(&content)?;
-            if parsed.workers == 0 {
-                parsed.workers = sys.effective_cpus;
+            let tuned = Self::auto_tuned(sys);
+            if !raw.contains_key("l1_cache_bytes") {
+                parsed.l1_cache_bytes = tuned.l1_cache_bytes;
+            }
+            if !raw.contains_key("pixel_budget_bytes") {
+                parsed.pixel_budget_bytes = tuned.pixel_budget_bytes;
+            }
+            if parsed.workers == 0 || !raw.contains_key("workers") {
+                parsed.workers = tuned.workers;
             }
             parsed
         } else {
@@ -732,5 +740,83 @@ hmac_keys = ["h1"]
                 std::env::remove_var(k);
             }
         }
+    }
+
+    fn parse_k8s_memory_bytes(s: &str) -> u64 {
+        let s = s.trim().trim_matches('"').trim_matches('\'');
+        if let Some(mib) = s.strip_suffix("Mi") {
+            mib.parse::<u64>().expect("valid Mi value") * 1024 * 1024
+        } else if let Some(gib) = s.strip_suffix("Gi") {
+            gib.parse::<u64>().expect("valid Gi value") * 1024 * 1024 * 1024
+        } else {
+            panic!("unsupported Kubernetes memory unit in values.yaml: {s}");
+        }
+    }
+
+    fn helm_default_memory_limit_bytes() -> u64 {
+        let values_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("charts/vixel/values.yaml");
+        let content = fs::read_to_string(&values_path).expect("read charts/vixel/values.yaml");
+        let mut in_resources = false;
+        let mut in_limits = false;
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if !line.starts_with(' ') {
+                in_resources = trimmed.starts_with("resources:");
+                in_limits = false;
+                continue;
+            }
+            if in_resources && trimmed.starts_with("limits:") {
+                in_limits = true;
+                continue;
+            }
+            if in_limits && let Some(val) = trimmed.strip_prefix("memory:") {
+                return parse_k8s_memory_bytes(val);
+            }
+        }
+        panic!("resources.limits.memory not found in charts/vixel/values.yaml");
+    }
+
+    #[test]
+    fn test_example_config_fits_helm_default_memory_limit() {
+        let helm_limit_bytes = helm_default_memory_limit_bytes();
+        let example_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
+        let example_content = fs::read_to_string(&example_path).expect("read config.example.toml");
+        let raw: toml::Table = toml::from_str(&example_content).expect("parse example TOML");
+
+        // Prefer leaving memory budgets unset in config.example.toml so cgroup auto-tuning applies.
+        assert!(
+            !raw.contains_key("l1_cache_bytes"),
+            "config.example.toml should omit l1_cache_bytes so cgroup auto-tuning applies"
+        );
+        assert!(
+            !raw.contains_key("pixel_budget_bytes"),
+            "config.example.toml should omit pixel_budget_bytes so cgroup auto-tuning applies"
+        );
+
+        let helm_sys = SystemResources {
+            host_cpus: 16,
+            cgroup_cpus: Some(2.0),
+            effective_cpus: 2,
+            host_memory_bytes: 32 * 1024 * 1024 * 1024,
+            cgroup_memory_bytes: Some(helm_limit_bytes),
+            effective_memory_bytes: helm_limit_bytes,
+            in_container: true,
+            simd_features: vec![],
+        };
+        let cfg = AppConfig::load(Some(&example_path), &helm_sys)
+            .expect("load config.example.toml with Helm 512Mi cgroup");
+        cfg.validate().expect("example config should be valid");
+
+        let combined_budget = cfg.l1_cache_bytes + cfg.pixel_budget_bytes;
+        let max_safe_budget = (helm_limit_bytes * 3) / 4;
+        assert!(
+            combined_budget <= max_safe_budget,
+            "combined memory budget ({combined_budget} B) exceeds 75% of Helm limit ({helm_limit_bytes} B)"
+        );
+        assert_eq!(cfg.l1_cache_bytes, helm_limit_bytes / 4);
+        assert_eq!(cfg.pixel_budget_bytes, helm_limit_bytes / 2);
     }
 }

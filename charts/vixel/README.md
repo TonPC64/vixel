@@ -2,6 +2,10 @@
 
 Official Kubernetes Helm chart for **`vixel-server`**, configured with cgroup-aware memory limits (`256Mi` request / `512Mi` limit), non-root read-only root filesystem security context, `/healthz` and `/readyz` probes, graceful `SIGTERM` draining, optional HPA/PDB, and Prometheus `ServiceMonitor`.
 
+## Memory Sizing
+
+By default, `vixel-server` leaves `l1_cache_bytes` and `pixel_budget_bytes` unset so cgroup v2 auto-tuning sizes them from `resources.limits.memory` (~25% L1 cache + ~50% pixel budget, leaving ~25% headroom for runtime/worker/allocator overhead). Under the default `512Mi` limit, that yields `128 MiB` L1 cache + `256 MiB` pixel budget (`384 MiB` combined). If you mount a custom config file or set `VIXEL_CACHE_MEMORY_MB` / `VIXEL_PIXEL_BUDGET_MB`, ensure `l1_cache_bytes + pixel_budget_bytes + overhead` fits comfortably inside `resources.limits.memory` (see [docs/sizing.md](../../docs/sizing.md)).
+
 ## Install
 
 ```sh
