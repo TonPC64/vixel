@@ -18,7 +18,11 @@ otlp_service_name = "vixel"
 # plus runtime overhead must stay below the container memory limit.
 # For the Helm chart default `512Mi` limit, auto-tuning selects:
 #   l1_cache_bytes = 134217728 (128 MiB) + pixel_budget_bytes = 268435456 (256 MiB)
-#   = 384 MiB combined (128 MiB runtime headroom).
+#   = 384 MiB combined (128 MiB remaining for watermark cache, overlay decodes, and runtime overhead).
+# Note: Vixel also allocates a separate image-watermark cache (`l1_cache_bytes / 4`,
+# clamped 4–32 MiB; 32 MiB at 512Mi) and decodes image watermark overlays before
+# normal `pixel_budget_bytes` permits are acquired. Reserve extra memory or lower
+# these budgets if your workload heavily uses image watermarks.
 # Only set these explicitly if overriding auto-tuning for a known memory limit:
 # l1_cache_bytes = 134217728     # 128 MiB in-memory zero-copy Bytes cache
 # pixel_budget_bytes = 268435456 # 256 MiB byte-weighted concurrent pixel budget

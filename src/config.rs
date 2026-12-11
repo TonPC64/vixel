@@ -565,8 +565,61 @@ mod tests {
         assert_eq!(bare_cfg.pixel_budget_bytes, 2 * 1024 * 1024 * 1024);
     }
 
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvCleanup(&'static [&'static str]);
+
+    impl Drop for EnvCleanup {
+        fn drop(&mut self) {
+            unsafe {
+                for k in self.0 {
+                    std::env::remove_var(k);
+                }
+            }
+        }
+    }
+
     #[test]
     fn test_toml_file_load_and_example_config() {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        const ENV_KEYS: &[&str] = &[
+            "VIXEL_WORKERS",
+            "VIXEL_LOG_FORMAT",
+            "VIXEL_CACHE_MEMORY_MB",
+            "VIXEL_PIXEL_BUDGET_MB",
+            "VIXEL_MAX_SRC_MB",
+            "VIXEL_HMAC_KEYS",
+            "VIXEL_ALLOW_UNSIGNED",
+            "VIXEL_API_KEYS",
+            "VIXEL_ALLOWED_HOSTS",
+            "VIXEL_ALLOW_PRIVATE_IPS",
+            "VIXEL_AUTO_WEBP",
+            "VIXEL_AUTO_AVIF",
+            "VIXEL_FS_ROOT",
+            "VIXEL_SVG_FONTS_DIR",
+            "VIXEL_L2_BACKEND",
+            "VIXEL_L2_DISK_DIR",
+            "VIXEL_REDIS_URL",
+            "VIXEL_S3_BUCKET",
+            "VIXEL_OTLP_ENDPOINT",
+            "VIXEL_OTLP_SERVICE_NAME",
+            "VIXEL_MAX_SRC_DIMENSION",
+            "VIXEL_MAX_SRC_PIXELS",
+            "VIXEL_MAX_ANIMATION_FRAMES",
+            "VIXEL_MAX_ANIMATION_PIXELS",
+            "VIXEL_ANIMATION_TIMEOUT_MS",
+            "VIXEL_QUEUE_TIMEOUT_MS",
+            "VIXEL_DEFAULT_QUALITY",
+            "VIXEL_STRIP_METADATA",
+            "VIXEL_CACHE_CONTROL",
+            "VIXEL_HTTP_TIMEOUT_SECS",
+            "VIXEL_HTTP_USER_AGENT",
+            "VIXEL_L2_TTL_SECS",
+            "VIXEL_L2_S3_PREFIX",
+            "VIXEL_FALLBACK_CACHE_TTL_SECS",
+            "VIXEL_PRESETS",
+        ];
+        let _env_cleanup = EnvCleanup(ENV_KEYS);
         let sys = SystemResources::detect();
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
         let cfg = AppConfig::load(Some(&example), &sys).expect("parse config.example.toml");
@@ -699,47 +752,6 @@ hmac_keys = ["h1"]
         let bad_toml = dir.path().join("bad.toml");
         std::fs::write(&bad_toml, "not = [valid").unwrap();
         assert!(AppConfig::load(Some(&bad_toml), &sys).is_err());
-        unsafe {
-            for k in [
-                "VIXEL_WORKERS",
-                "VIXEL_LOG_FORMAT",
-                "VIXEL_CACHE_MEMORY_MB",
-                "VIXEL_PIXEL_BUDGET_MB",
-                "VIXEL_MAX_SRC_MB",
-                "VIXEL_HMAC_KEYS",
-                "VIXEL_ALLOW_UNSIGNED",
-                "VIXEL_API_KEYS",
-                "VIXEL_ALLOWED_HOSTS",
-                "VIXEL_ALLOW_PRIVATE_IPS",
-                "VIXEL_AUTO_WEBP",
-                "VIXEL_AUTO_AVIF",
-                "VIXEL_FS_ROOT",
-                "VIXEL_SVG_FONTS_DIR",
-                "VIXEL_L2_BACKEND",
-                "VIXEL_L2_DISK_DIR",
-                "VIXEL_REDIS_URL",
-                "VIXEL_S3_BUCKET",
-                "VIXEL_OTLP_ENDPOINT",
-                "VIXEL_OTLP_SERVICE_NAME",
-                "VIXEL_MAX_SRC_DIMENSION",
-                "VIXEL_MAX_SRC_PIXELS",
-                "VIXEL_MAX_ANIMATION_FRAMES",
-                "VIXEL_MAX_ANIMATION_PIXELS",
-                "VIXEL_ANIMATION_TIMEOUT_MS",
-                "VIXEL_QUEUE_TIMEOUT_MS",
-                "VIXEL_DEFAULT_QUALITY",
-                "VIXEL_STRIP_METADATA",
-                "VIXEL_CACHE_CONTROL",
-                "VIXEL_HTTP_TIMEOUT_SECS",
-                "VIXEL_HTTP_USER_AGENT",
-                "VIXEL_L2_TTL_SECS",
-                "VIXEL_L2_S3_PREFIX",
-                "VIXEL_FALLBACK_CACHE_TTL_SECS",
-                "VIXEL_PRESETS",
-            ] {
-                std::env::remove_var(k);
-            }
-        }
     }
 
     fn parse_k8s_memory_bytes(s: &str) -> u64 {
@@ -781,6 +793,7 @@ hmac_keys = ["h1"]
 
     #[test]
     fn test_example_config_fits_helm_default_memory_limit() {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let helm_limit_bytes = helm_default_memory_limit_bytes();
         let example_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
         let example_content = fs::read_to_string(&example_path).expect("read config.example.toml");

@@ -8,18 +8,21 @@ Vixel's two primary memory budgets can be occupied **concurrently**:
 
 1. **`l1_cache_bytes` (`VIXEL_CACHE_MEMORY_MB`)**: In-memory zero-copy `Bytes` cache for hot encoded responses.
 2. **`pixel_budget_bytes` (`VIXEL_PIXEL_BUDGET_MB`)**: Byte-weighted semaphore capping in-flight decoded RGBA/frame pixel buffers across concurrent requests.
-3. **Process & Runtime Overhead**: Binary/shared-library pages, Tokio async runtime, `workers` blocking threads, HTTP/TLS sockets, compressed source/output buffers, and `mimalloc` allocator overhead (~25% headroom recommended).
+3. **Watermark Cache & Overlay Decodes**: Separate in-memory `moka` cache for decoded image watermark overlays (`l1_cache_bytes / 4`, clamped to `4–32 MiB`), plus in-flight image watermark decodes that run before normal `pixel_budget_bytes` semaphore permits are acquired.
+4. **Process & Runtime Overhead**: Binary/shared-library pages, Tokio async runtime, `workers` blocking threads, HTTP/TLS sockets, compressed source/output buffers, and `mimalloc` allocator overhead.
 
-Because `l1_cache_bytes + pixel_budget_bytes + overhead` must stay below your Kubernetes `resources.limits.memory` (or Docker `--memory`) to avoid cgroup OOM kills, Vixel's cgroup auto-tuning allocates **25% of `memory.max`** to `l1_cache_bytes` and **50% of `memory.max`** to `pixel_budget_bytes` (75% combined, 25% headroom).
+Because `l1_cache_bytes + watermark_cache + pixel_budget_bytes + overhead` must stay below your Kubernetes `resources.limits.memory` (or Docker `--memory`) to avoid cgroup OOM kills, Vixel's cgroup auto-tuning allocates **25% of `memory.max`** to `l1_cache_bytes` and **50% of `memory.max`** to `pixel_budget_bytes` (75% combined, leaving 25% for runtime overhead and watermark memory).
 
-| Container Memory Limit | Auto-Tuned `l1_cache_bytes` | Auto-Tuned `pixel_budget_bytes` | Combined Budget | Runtime Headroom |
-| --- | ---: | ---: | ---: | ---: |
-| `128 MiB` | `32 MiB` | `64 MiB` | `96 MiB` | `32 MiB` |
-| `256 MiB` | `64 MiB` | `128 MiB` | `192 MiB` | `64 MiB` |
-| `512 MiB` (Helm default) | `128 MiB` | `256 MiB` | `384 MiB` | `128 MiB` |
-| `1 GiB` | `256 MiB` | `512 MiB` | `768 MiB` | `256 MiB` |
+| Container Memory Limit | Auto-Tuned `l1_cache_bytes` | Auto-Tuned `pixel_budget_bytes` | Combined Primary Budget | Watermark Cache (`wm_cap`) | Remaining Headroom |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `128 MiB` | `32 MiB` | `64 MiB` | `96 MiB` | `8 MiB` | `24 MiB` |
+| `256 MiB` | `64 MiB` | `128 MiB` | `192 MiB` | `16 MiB` | `48 MiB` |
+| `512 MiB` (Helm default) | `128 MiB` | `256 MiB` | `384 MiB` | `32 MiB` | `96 MiB` |
+| `1 GiB` | `256 MiB` | `512 MiB` | `768 MiB` | `32 MiB` | `224 MiB` |
 
 > **Tip:** Leave `l1_cache_bytes` and `pixel_budget_bytes` unset in [config.example.toml](../config.example.toml) and container deployments so cgroup auto-tuning adapts automatically when `resources.limits.memory` changes.
+>
+> **Image Watermarks:** `AppState` allocates the `4–32 MiB` watermark cache on top of `l1_cache_bytes`, and `WatermarkImage` overlays are decoded before `pixel_budget_bytes` permits are acquired (each overlay decode is bounded by `max_src_dimension`, `max_src_pixels`, and `pixel_budget_bytes`, without consuming a `pixel_budget_bytes` permit). If you serve image watermarks—especially large overlays or under high concurrency—reserve extra container memory or reduce `VIXEL_CACHE_MEMORY_MB` / `VIXEL_PIXEL_BUDGET_MB` to leave sufficient headroom.
 
 ## Benchmark Reference (4 vCPU Linux x86_64)
 
