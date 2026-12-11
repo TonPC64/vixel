@@ -567,59 +567,120 @@ mod tests {
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    struct EnvCleanup(&'static [&'static str]);
+    const APP_CONFIG_ENV_KEYS: &[&str] = &[
+        "VIXEL_HOST",
+        "VIXEL_PORT",
+        "PORT",
+        "VIXEL_WORKERS",
+        "VIXEL_LOG_FORMAT",
+        "VIXEL_CACHE_MEMORY_MB",
+        "VIXEL_PIXEL_BUDGET_MB",
+        "VIXEL_MAX_SRC_MB",
+        "VIXEL_HMAC_KEYS",
+        "VIXEL_ALLOW_UNSIGNED",
+        "VIXEL_API_KEYS",
+        "VIXEL_ALLOWED_HOSTS",
+        "VIXEL_ALLOW_PRIVATE_IPS",
+        "VIXEL_AUTO_WEBP",
+        "VIXEL_AUTO_AVIF",
+        "VIXEL_FS_ROOT",
+        "VIXEL_SVG_FONTS_DIR",
+        "VIXEL_L2_BACKEND",
+        "VIXEL_L2_DISK_DIR",
+        "VIXEL_REDIS_URL",
+        "VIXEL_S3_BUCKET",
+        "VIXEL_S3_REGION",
+        "VIXEL_S3_ENDPOINT",
+        "VIXEL_S3_ACCESS_KEY",
+        "VIXEL_S3_SECRET_KEY",
+        "VIXEL_S3_ROOT",
+        "VIXEL_GCS_BUCKET",
+        "VIXEL_GCS_ENDPOINT",
+        "VIXEL_GCS_CREDENTIAL_PATH",
+        "VIXEL_GCS_ROOT",
+        "VIXEL_AZBLOB_CONTAINER",
+        "VIXEL_AZBLOB_ENDPOINT",
+        "VIXEL_AZBLOB_ACCOUNT_NAME",
+        "VIXEL_AZBLOB_ACCOUNT_KEY",
+        "VIXEL_AZBLOB_SAS_TOKEN",
+        "VIXEL_AZBLOB_ROOT",
+        "VIXEL_OTLP_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "VIXEL_OTLP_SERVICE_NAME",
+        "OTEL_SERVICE_NAME",
+        "VIXEL_MAX_SRC_DIMENSION",
+        "VIXEL_MAX_SRC_PIXELS",
+        "VIXEL_MAX_ANIMATION_FRAMES",
+        "VIXEL_MAX_ANIMATION_PIXELS",
+        "VIXEL_ANIMATION_TIMEOUT_MS",
+        "VIXEL_QUEUE_TIMEOUT_MS",
+        "VIXEL_DEFAULT_QUALITY",
+        "VIXEL_STRIP_METADATA",
+        "VIXEL_CACHE_CONTROL",
+        "VIXEL_HTTP_TIMEOUT_SECS",
+        "VIXEL_HTTP_USER_AGENT",
+        "VIXEL_L2_TTL_SECS",
+        "VIXEL_L2_S3_PREFIX",
+        "VIXEL_FALLBACK_IMAGE",
+        "VIXEL_FALLBACK_CACHE_TTL_SECS",
+        "VIXEL_PRESETS",
+        "VIXEL_PRESETS_ONLY",
+    ];
 
-    impl Drop for EnvCleanup {
+    /// Snapshots and clears a set of environment variables, restoring their prior
+    /// values on drop. Callers must hold `ENV_LOCK`.
+    struct EnvRestore {
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    impl EnvRestore {
+        fn clear(keys: &[&'static str]) -> Self {
+            let saved = keys
+                .iter()
+                .map(|&k| {
+                    let prev = std::env::var_os(k);
+                    unsafe {
+                        std::env::remove_var(k);
+                    }
+                    (k, prev)
+                })
+                .collect();
+            Self { saved }
+        }
+    }
+
+    impl Drop for EnvRestore {
         fn drop(&mut self) {
             unsafe {
-                for k in self.0 {
-                    std::env::remove_var(k);
+                for (k, prev) in self.saved.drain(..) {
+                    match prev {
+                        Some(v) => std::env::set_var(k, v),
+                        None => std::env::remove_var(k),
+                    }
                 }
             }
         }
     }
 
+    /// Acquires `ENV_LOCK`, snapshots and clears `APP_CONFIG_ENV_KEYS` (or a
+    /// custom key slice), and restores prior values before releasing the lock.
+    struct EnvGuard {
+        _restore: EnvRestore,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl EnvGuard {
+        fn clear(keys: &[&'static str]) -> Self {
+            let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let _restore = EnvRestore::clear(keys);
+            Self { _restore, _lock }
+        }
+    }
+
     #[test]
     fn test_toml_file_load_and_example_config() {
-        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        const ENV_KEYS: &[&str] = &[
-            "VIXEL_WORKERS",
-            "VIXEL_LOG_FORMAT",
-            "VIXEL_CACHE_MEMORY_MB",
-            "VIXEL_PIXEL_BUDGET_MB",
-            "VIXEL_MAX_SRC_MB",
-            "VIXEL_HMAC_KEYS",
-            "VIXEL_ALLOW_UNSIGNED",
-            "VIXEL_API_KEYS",
-            "VIXEL_ALLOWED_HOSTS",
-            "VIXEL_ALLOW_PRIVATE_IPS",
-            "VIXEL_AUTO_WEBP",
-            "VIXEL_AUTO_AVIF",
-            "VIXEL_FS_ROOT",
-            "VIXEL_SVG_FONTS_DIR",
-            "VIXEL_L2_BACKEND",
-            "VIXEL_L2_DISK_DIR",
-            "VIXEL_REDIS_URL",
-            "VIXEL_S3_BUCKET",
-            "VIXEL_OTLP_ENDPOINT",
-            "VIXEL_OTLP_SERVICE_NAME",
-            "VIXEL_MAX_SRC_DIMENSION",
-            "VIXEL_MAX_SRC_PIXELS",
-            "VIXEL_MAX_ANIMATION_FRAMES",
-            "VIXEL_MAX_ANIMATION_PIXELS",
-            "VIXEL_ANIMATION_TIMEOUT_MS",
-            "VIXEL_QUEUE_TIMEOUT_MS",
-            "VIXEL_DEFAULT_QUALITY",
-            "VIXEL_STRIP_METADATA",
-            "VIXEL_CACHE_CONTROL",
-            "VIXEL_HTTP_TIMEOUT_SECS",
-            "VIXEL_HTTP_USER_AGENT",
-            "VIXEL_L2_TTL_SECS",
-            "VIXEL_L2_S3_PREFIX",
-            "VIXEL_FALLBACK_CACHE_TTL_SECS",
-            "VIXEL_PRESETS",
-        ];
-        let _env_cleanup = EnvCleanup(ENV_KEYS);
+        let _env_guard = EnvGuard::clear(APP_CONFIG_ENV_KEYS);
         let sys = SystemResources::detect();
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
         let cfg = AppConfig::load(Some(&example), &sys).expect("parse config.example.toml");
@@ -791,9 +852,8 @@ hmac_keys = ["h1"]
         panic!("resources.limits.memory not found in charts/vixel/values.yaml");
     }
 
-    #[test]
-    fn test_example_config_fits_helm_default_memory_limit() {
-        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    fn assert_example_config_fits_helm_default_memory_limit() {
+        let _env_restore = EnvRestore::clear(APP_CONFIG_ENV_KEYS);
         let helm_limit_bytes = helm_default_memory_limit_bytes();
         let example_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.example.toml");
         let example_content = fs::read_to_string(&example_path).expect("read config.example.toml");
@@ -831,5 +891,31 @@ hmac_keys = ["h1"]
         );
         assert_eq!(cfg.l1_cache_bytes, helm_limit_bytes / 4);
         assert_eq!(cfg.pixel_budget_bytes, helm_limit_bytes / 2);
+    }
+
+    #[test]
+    fn test_example_config_fits_helm_default_memory_limit() {
+        let _env_guard = EnvGuard::clear(APP_CONFIG_ENV_KEYS);
+        assert_example_config_fits_helm_default_memory_limit();
+    }
+
+    #[test]
+    fn test_example_config_fits_helm_default_memory_limit_ignores_inherited_env_overrides() {
+        let _env_guard = EnvGuard::clear(APP_CONFIG_ENV_KEYS);
+        unsafe {
+            std::env::set_var("VIXEL_CACHE_MEMORY_MB", "4096");
+            std::env::set_var("VIXEL_PIXEL_BUDGET_MB", "8192");
+        }
+
+        assert_example_config_fits_helm_default_memory_limit();
+
+        assert_eq!(
+            std::env::var("VIXEL_CACHE_MEMORY_MB").as_deref(),
+            Ok("4096")
+        );
+        assert_eq!(
+            std::env::var("VIXEL_PIXEL_BUDGET_MB").as_deref(),
+            Ok("8192")
+        );
     }
 }
