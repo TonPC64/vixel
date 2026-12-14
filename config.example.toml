@@ -11,8 +11,21 @@ log_format = "pretty" # "pretty" or "json"
 otlp_service_name = "vixel"
 
 # Memory & DoS Guardrails (auto-sized from cgroup memory.max if omitted)
-l1_cache_bytes = 268435456       # 256 MiB in-memory zero-copy Bytes cache
-pixel_budget_bytes = 536870912   # 512 MiB byte-weighted concurrent pixel budget
+# Leave `l1_cache_bytes` and `pixel_budget_bytes` unset in containers so Vixel
+# auto-tunes from cgroup v2 `memory.max`: ~25% L1 cache + ~50% pixel budget = ~75%
+# combined, leaving ~25% headroom for Tokio/worker runtime, codec buffers, and
+# allocator overhead. Both budgets can be consumed concurrently, so their sum
+# plus runtime overhead must stay below the container memory limit.
+# For the Helm chart default `512Mi` limit, auto-tuning selects:
+#   l1_cache_bytes = 134217728 (128 MiB) + pixel_budget_bytes = 268435456 (256 MiB)
+#   = 384 MiB combined (128 MiB remaining for watermark cache, overlay decodes, and runtime overhead).
+# Note: Vixel also allocates a separate image-watermark cache (`l1_cache_bytes / 4`,
+# clamped 4–32 MiB; 32 MiB at 512Mi) and decodes image watermark overlays before
+# normal `pixel_budget_bytes` permits are acquired. Reserve extra memory or lower
+# these budgets if your workload heavily uses image watermarks.
+# Only set these explicitly if overriding auto-tuning for a known memory limit:
+# l1_cache_bytes = 134217728     # 128 MiB in-memory zero-copy Bytes cache
+# pixel_budget_bytes = 268435456 # 256 MiB byte-weighted concurrent pixel budget
 max_src_bytes = 33554432         # 32 MiB max upstream download / upload
 max_src_dimension = 16384        # Max width/height in pixels
 max_src_pixels = 100000000       # 100 MP max resolution
