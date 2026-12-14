@@ -31,6 +31,7 @@ pub struct AppConfig {
     pub cache_control: String,
 
     // Security & Auth
+    pub security_mode: SecurityMode,
     pub hmac_keys: Vec<String>,
     pub allow_unsigned: bool,
     pub api_keys: Vec<String>,
@@ -71,6 +72,14 @@ pub struct AppConfig {
 pub enum LogFormat {
     Pretty,
     Json,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecurityMode {
+    #[default]
+    Dev,
+    Public,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -217,6 +226,7 @@ impl AppConfig {
             default_quality: 82,
             strip_metadata: true,
             cache_control: "public, max-age=31536000, immutable".to_string(),
+            security_mode: SecurityMode::Dev,
             hmac_keys: Vec::new(),
             allow_unsigned: true,
             api_keys: Vec::new(),
@@ -254,6 +264,9 @@ impl AppConfig {
             }
             if parsed.workers == 0 || !raw.contains_key("workers") {
                 parsed.workers = tuned.workers;
+            }
+            if parsed.security_mode == SecurityMode::Public && !raw.contains_key("allow_unsigned") {
+                parsed.allow_unsigned = false;
             }
             parsed
         } else {
@@ -305,6 +318,16 @@ impl AppConfig {
         parse_env_u64("VIXEL_MAX_ANIMATION_PIXELS", &mut self.max_animation_pixels);
         parse_env_u64("VIXEL_ANIMATION_TIMEOUT_MS", &mut self.animation_timeout_ms);
         parse_env_u64("VIXEL_QUEUE_TIMEOUT_MS", &mut self.queue_timeout_ms);
+        if let Ok(v) = std::env::var("VIXEL_SECURITY_MODE") {
+            if v.eq_ignore_ascii_case("public") {
+                self.security_mode = SecurityMode::Public;
+                if std::env::var("VIXEL_ALLOW_UNSIGNED").is_err() {
+                    self.allow_unsigned = false;
+                }
+            } else if v.eq_ignore_ascii_case("dev") {
+                self.security_mode = SecurityMode::Dev;
+            }
+        }
         if let Ok(v) = std::env::var("VIXEL_HMAC_KEYS") {
             self.hmac_keys = v
                 .split(',')
@@ -469,6 +492,17 @@ impl AppConfig {
                 self.default_quality
             );
         }
+        if self.security_mode == SecurityMode::Public {
+            if self.allow_unsigned {
+                anyhow::bail!("security_mode = 'public' requires allow_unsigned = false");
+            }
+            if self.hmac_keys.is_empty() {
+                anyhow::bail!("security_mode = 'public' requires at least one hmac_keys entry");
+            }
+            if self.api_keys.is_empty() {
+                anyhow::bail!("security_mode = 'public' requires at least one api_keys entry");
+            }
+        }
         if !self.allow_unsigned && self.hmac_keys.is_empty() {
             anyhow::bail!("allow_unsigned = false requires at least one hmac_keys entry");
         }
@@ -576,6 +610,7 @@ mod tests {
         "VIXEL_CACHE_MEMORY_MB",
         "VIXEL_PIXEL_BUDGET_MB",
         "VIXEL_MAX_SRC_MB",
+        "VIXEL_SECURITY_MODE",
         "VIXEL_HMAC_KEYS",
         "VIXEL_ALLOW_UNSIGNED",
         "VIXEL_API_KEYS",
@@ -916,6 +951,65 @@ hmac_keys = ["h1"]
         assert_eq!(
             std::env::var("VIXEL_PIXEL_BUDGET_MB").as_deref(),
             Ok("8192")
+        );
+    }
+
+    #[test]
+    fn test_security_mode_public_validation_and_helm_defaults() {
+        let _env_guard = EnvGuard::clear(APP_CONFIG_ENV_KEYS);
+        let sys = SystemResources::detect();
+
+        // Public mode without keys fails validation.
+        let mut cfg = AppConfig::auto_tuned(&sys);
+        cfg.security_mode = SecurityMode::Public;
+        cfg.allow_unsigned = false;
+        assert!(cfg.validate().is_err());
+
+        // Public mode with hmac_keys but no api_keys fails validation.
+        cfg.hmac_keys = vec!["hmac-secret".into()];
+        assert!(cfg.validate().is_err());
+
+        // Public mode with allow_unsigned = true fails validation even with keys.
+        cfg.api_keys = vec!["api-secret".into()];
+        cfg.allow_unsigned = true;
+        assert!(cfg.validate().is_err());
+
+        // Public mode with allow_unsigned = false, hmac_keys, and api_keys passes.
+        cfg.allow_unsigned = false;
+        assert!(cfg.validate().is_ok());
+
+        // TOML with security_mode = "public" defaults allow_unsigned = false.
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        std::io::Write::write_all(
+            &mut file,
+            br#"
+security_mode = "public"
+hmac_keys = ["h1"]
+api_keys = ["a1"]
+"#,
+        )
+        .unwrap();
+        let loaded = AppConfig::load(Some(file.path()), &sys).unwrap();
+        assert_eq!(loaded.security_mode, SecurityMode::Public);
+        assert!(!loaded.allow_unsigned);
+        assert!(loaded.validate().is_ok());
+
+        // Env VIXEL_SECURITY_MODE=public sets SecurityMode::Public and allow_unsigned = false.
+        unsafe {
+            std::env::set_var("VIXEL_SECURITY_MODE", "public");
+        }
+        let env_only = AppConfig::load(None, &sys).unwrap();
+        assert_eq!(env_only.security_mode, SecurityMode::Public);
+        assert!(!env_only.allow_unsigned);
+        assert!(env_only.validate().is_err());
+
+        // Helm values.yaml must default to VIXEL_SECURITY_MODE: "public" so it cannot
+        // silently run as an unauthenticated open proxy.
+        let values_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("charts/vixel/values.yaml");
+        let values = fs::read_to_string(&values_path).expect("read charts/vixel/values.yaml");
+        assert!(
+            values.contains("VIXEL_SECURITY_MODE: \"public\""),
+            "charts/vixel/values.yaml must set VIXEL_SECURITY_MODE: \"public\""
         );
     }
 }

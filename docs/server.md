@@ -143,6 +143,19 @@ Use comma-separated options before the source URL.
 
 Setting `VIXEL_HMAC_KEYS` disables unsigned proxy paths by default. On trusted internal networks, set `VIXEL_ALLOW_UNSIGNED=true` to allow `/px/unsafe/{options}/{source}`.
 
+### Security Modes (`dev` vs `public`)
+
+Vixel supports an explicit `security_mode` setting (`VIXEL_SECURITY_MODE`):
+
+- **`dev` (default):** Keeps local development convenient—unsigned `/px/unsafe/...` requests and unauthenticated REST calls are accepted when `hmac_keys` / `api_keys` are empty, and `vixel-server` logs startup warnings for any unauthenticated public-facing routes.
+- **`public`:** Fail-closed mode for internet-facing deployments. `vixel-server` refuses to start unless `allow_unsigned = false`, `hmac_keys` (`VIXEL_HMAC_KEYS`) has at least one key, and `api_keys` (`VIXEL_API_KEYS`) has at least one key. The Helm chart (`charts/vixel/values.yaml`) defaults `VIXEL_SECURITY_MODE="public"` so it cannot silently run as an open proxy.
+
+When migrating an existing deployment to `security_mode = "public"`:
+1. Generate and configure `VIXEL_HMAC_KEYS` (replacing any `/px/unsafe/...` URLs with signed `/px/<sig>/...` URLs).
+2. Generate and configure `VIXEL_API_KEYS` and pass `X-API-Key: <key>` or `Authorization: Bearer <key>` on REST requests (`/resize`, `/pipeline`, `/info`, etc.).
+3. Set `VIXEL_ALLOWED_HOSTS` to restrict remote HTTP fetch targets.
+4. Restrict `/health`, `/metrics`, and `/openapi.json` at your reverse proxy, Ingress, or network policy—probes and metrics endpoints stay exempt from `api_keys` so orchestrators and Prometheus can reach them.
+
 ## Configure and inspect the server
 
 Use `--config` or `-C` to load a custom TOML file. [Example configuration](../config.example.toml)

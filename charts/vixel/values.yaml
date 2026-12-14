@@ -63,13 +63,16 @@ terminationGracePeriodSeconds: 30
 
 # Environment variables passed directly to vixel-server.
 # Cgroup v2 memory & CPU limits are auto-detected when workers/budgets are unset.
+# VIXEL_SECURITY_MODE="public" fails closed until envFromSecret (or env) provides
+# VIXEL_HMAC_KEYS and VIXEL_API_KEYS, preventing accidental unauthenticated open-proxy exposure.
 env:
   VIXEL_PORT: "8080"
   VIXEL_LOG_FORMAT: "json"
+  VIXEL_SECURITY_MODE: "public"
   VIXEL_AUTO_WEBP: "true"
   VIXEL_DEFAULT_QUALITY: "82"
 
-# Optional existing Secret name to load via envFrom (e.g. VIXEL_HMAC_KEYS, S3/GCS/Azure keys)
+# Existing Secret name to load via envFrom (required in public mode for VIXEL_HMAC_KEYS & VIXEL_API_KEYS; optional S3/GCS/Azure keys)
 envFromSecret: ""
 
 autoscaling:

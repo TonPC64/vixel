@@ -1,4 +1,4 @@
-use crate::config::AppConfig;
+use crate::config::{AppConfig, SecurityMode};
 use crate::error::AppError;
 use base64::{
     Engine as _,
@@ -13,6 +13,7 @@ type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Clone)]
 pub struct SecurityGuard {
+    security_mode: SecurityMode,
     hmac_keys: Vec<Vec<u8>>,
     allow_unsigned: bool,
     api_keys: Vec<Vec<u8>>,
@@ -20,13 +21,18 @@ pub struct SecurityGuard {
 
 impl SecurityGuard {
     pub fn new(cfg: &AppConfig) -> Self {
+        let allow_unsigned = match cfg.security_mode {
+            SecurityMode::Public => false,
+            SecurityMode::Dev => cfg.allow_unsigned,
+        };
         Self {
+            security_mode: cfg.security_mode,
             hmac_keys: cfg
                 .hmac_keys
                 .iter()
                 .map(|k| k.as_bytes().to_vec())
                 .collect(),
-            allow_unsigned: cfg.allow_unsigned,
+            allow_unsigned,
             api_keys: cfg.api_keys.iter().map(|k| k.as_bytes().to_vec()).collect(),
         }
     }
@@ -75,9 +81,15 @@ impl SecurityGuard {
         Err(AppError::Unauthorized("invalid HMAC URL signature".into()))
     }
 
-    /// Verifies `X-API-Key`, `API-Key`, or `Authorization: Bearer <key>` on REST endpoints if configured.
+    /// Verifies `X-API-Key`, `API-Key`, or `Authorization: Bearer <key>` on REST endpoints if configured
+    /// (or always in `SecurityMode::Public`).
     pub fn verify_api_key(&self, headers: &HeaderMap) -> Result<(), AppError> {
         if self.api_keys.is_empty() {
+            if self.security_mode == SecurityMode::Public {
+                return Err(AppError::Unauthorized(
+                    "API key required in public security mode".into(),
+                ));
+            }
             return Ok(());
         }
 
@@ -187,5 +199,28 @@ mod tests {
             "Bearer svc-token-123".parse().unwrap(),
         );
         assert!(guard.verify_api_key(&h2).is_ok());
+    }
+
+    #[test]
+    fn test_security_guard_public_mode_fails_closed() {
+        let mut cfg = AppConfig::auto_tuned(&SystemResources::detect());
+        cfg.security_mode = SecurityMode::Public;
+        // Even if misconfigured in-memory without validate(), SecurityGuard fails closed.
+        cfg.allow_unsigned = true;
+        cfg.hmac_keys.clear();
+        cfg.api_keys.clear();
+
+        let guard = SecurityGuard::new(&cfg);
+        assert!(
+            guard
+                .verify_proxy_signature("unsafe", "300x200/https://example.com/a.jpg")
+                .is_err()
+        );
+        assert!(
+            guard
+                .verify_proxy_signature("-", "300x200/https://example.com/a.jpg")
+                .is_err()
+        );
+        assert!(guard.verify_api_key(&HeaderMap::new()).is_err());
     }
 }

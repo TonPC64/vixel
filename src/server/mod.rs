@@ -271,19 +271,40 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
+pub fn startup_security_warnings(cfg: &AppConfig) -> Vec<&'static str> {
+    let mut warnings = Vec::new();
+    if cfg.allow_unsigned || cfg.hmac_keys.is_empty() {
+        warnings.push(
+            "proxy endpoint /px is accepting unsigned requests (dev mode); set security_mode = 'public' and hmac_keys before exposing publicly",
+        );
+    }
+    if cfg.api_keys.is_empty() {
+        warnings.push(
+            "REST transform endpoints are unauthenticated because api_keys is empty; set api_keys (or security_mode = 'public') before exposing publicly",
+        );
+    }
+    warnings
+}
+
 pub async fn run_server(
     cfg: AppConfig,
     sys: SystemResources,
     prom_handle: PrometheusHandle,
 ) -> anyhow::Result<()> {
+    cfg.validate()?;
     let bind_addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port).parse()?;
     let state = AppState::new(cfg.clone(), sys.clone(), Some(prom_handle))?;
     let app = build_router(state);
 
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
+    for warning in startup_security_warnings(&cfg) {
+        tracing::warn!("{warning}");
+    }
     tracing::info!(
         addr = %bind_addr,
         workers = cfg.workers,
+        security_mode = ?cfg.security_mode,
+        allow_unsigned = cfg.allow_unsigned,
         l1_cache_mb = cfg.l1_cache_bytes / (1024 * 1024),
         pixel_budget_mb = cfg.pixel_budget_bytes / (1024 * 1024),
         in_container = sys.in_container,
@@ -319,5 +340,129 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {},
         _ = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::SecurityMode;
+    use axum::body::Body;
+    use http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    #[test]
+    fn test_startup_security_warnings_default_unsafe_and_public() {
+        let sys = SystemResources::detect();
+        let default_cfg = AppConfig::auto_tuned(&sys);
+        assert_eq!(startup_security_warnings(&default_cfg).len(), 2);
+
+        let mut unsafe_with_hmac = AppConfig::auto_tuned(&sys);
+        unsafe_with_hmac.hmac_keys = vec!["k1".into()];
+        unsafe_with_hmac.allow_unsigned = true;
+        assert_eq!(startup_security_warnings(&unsafe_with_hmac).len(), 2);
+
+        let mut public_cfg = AppConfig::auto_tuned(&sys);
+        public_cfg.security_mode = SecurityMode::Public;
+        public_cfg.allow_unsigned = false;
+        public_cfg.hmac_keys = vec!["hmac-key".into()];
+        public_cfg.api_keys = vec!["api-key".into()];
+        assert!(startup_security_warnings(&public_cfg).is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_router_default_public_and_explicit_unsafe_modes() {
+        let sys = SystemResources::detect();
+
+        // 1. Default (dev) mode: unsigned /px and unauthenticated REST routes are allowed
+        //    (they proceed past auth to source validation, returning 400/403 instead of 401).
+        let dev_cfg = AppConfig::auto_tuned(&sys);
+        let dev_app = build_router(AppState::new(dev_cfg, sys.clone(), None).unwrap());
+        let dev_px = dev_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/px/unsafe/100x100/not-a-valid-source")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(dev_px.status(), StatusCode::UNAUTHORIZED);
+
+        let dev_rest = dev_app
+            .oneshot(Request::builder().uri("/info").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_ne!(dev_rest.status(), StatusCode::UNAUTHORIZED);
+
+        // 2. Public mode: unsigned /px and unauthenticated REST routes return 401,
+        //    while /healthz remains reachable for probes.
+        let mut pub_cfg = AppConfig::auto_tuned(&sys);
+        pub_cfg.security_mode = SecurityMode::Public;
+        pub_cfg.allow_unsigned = false;
+        pub_cfg.hmac_keys = vec!["pub-hmac-key".into()];
+        pub_cfg.api_keys = vec!["pub-api-key".into()];
+        let pub_app = build_router(AppState::new(pub_cfg, sys.clone(), None).unwrap());
+
+        let pub_px = pub_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/px/unsafe/100x100/https://example.com/a.jpg")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pub_px.status(), StatusCode::UNAUTHORIZED);
+
+        let pub_rest_unauth = pub_app
+            .clone()
+            .oneshot(Request::builder().uri("/info").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(pub_rest_unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let pub_rest_auth = pub_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/info")
+                    .header("x-api-key", "pub-api-key")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(pub_rest_auth.status(), StatusCode::UNAUTHORIZED);
+
+        let pub_healthz = pub_app
+            .oneshot(
+                Request::builder()
+                    .uri("/healthz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pub_healthz.status(), StatusCode::OK);
+
+        // 3. Explicitly unsafe configuration (hmac_keys set, allow_unsigned = true):
+        //    /px/unsafe proceeds past signature check.
+        let mut unsafe_cfg = AppConfig::auto_tuned(&sys);
+        unsafe_cfg.hmac_keys = vec!["dev-hmac-key".into()];
+        unsafe_cfg.allow_unsigned = true;
+        let unsafe_app = build_router(AppState::new(unsafe_cfg, sys, None).unwrap());
+        let unsafe_px = unsafe_app
+            .oneshot(
+                Request::builder()
+                    .uri("/px/unsafe/100x100/not-a-valid-source")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(unsafe_px.status(), StatusCode::UNAUTHORIZED);
     }
 }
