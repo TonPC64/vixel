@@ -94,6 +94,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(w) = workers.filter(|&w| w > 0) {
                 cfg.workers = w;
             }
+            cfg.validate()?;
 
             let prom = vixel::telemetry::init_metrics();
 

@@ -42,11 +42,24 @@ strip_metadata = true
 cache_control = "public, max-age=31536000, immutable"
 
 # Security & Authentication
+# "dev" (default) allows unsigned /px/unsafe/... and unauthenticated REST calls for local development
+# (with startup warnings). Set "public" for internet-facing deployments to fail closed unless
+# allow_unsigned = false, hmac_keys is non-empty, and api_keys is non-empty.
+security_mode = "dev"
 hmac_keys = []                   # e.g. ["primary-secret-key", "old-rollover-key"]
-allow_unsigned = true            # Automatically defaults to false if hmac_keys is non-empty
-api_keys = []                    # Optional API keys for /resize, /pipeline, POST endpoints
+allow_unsigned = true            # Automatically defaults to false if hmac_keys is non-empty or security_mode = "public"
+api_keys = []                    # API keys for REST endpoints (/resize, /pipeline, /info, etc.); required when security_mode = "public"
 allowed_hosts = []               # Glob patterns, e.g. ["picsum.photos", "*.picsum.photos"]
 allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 SSRF at DNS connect
+
+# Public deployment example (copy and fill secrets before exposing to the internet):
+# security_mode = "public"
+# hmac_keys = ["replace-with-32-byte-hex-hmac-key"]
+# allow_unsigned = false
+# api_keys = ["replace-with-service-api-key"]
+# allowed_hosts = ["cdn.example.com", "*.cdn.example.com"]
+# Note: /health, /healthz, /readyz, /metrics, and /openapi.json are unauthenticated by default;
+# restrict them at your ingress/reverse proxy or network policy as appropriate.
 
 # Sources & Optional SVG Fonts
 http_timeout_secs = 15
