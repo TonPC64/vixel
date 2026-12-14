@@ -156,6 +156,21 @@ When migrating an existing deployment to `security_mode = "public"`:
 3. Set `VIXEL_ALLOWED_HOSTS` to restrict remote HTTP fetch targets.
 4. Restrict `/health`, `/metrics`, and `/openapi.json` at your reverse proxy, Ingress, or network policy—probes and metrics endpoints stay exempt from `api_keys` so orchestrators and Prometheus can reach them.
 
+### Request Rate & Concurrency Controls
+
+Configure per-client rate and concurrency limits to protect public deployments from abuse and upstream fetch spikes:
+
+- `rate_limit_rps` (`VIXEL_RATE_LIMIT_RPS`): sustained requests per second per client identity (token bucket). Unset/`0` disables rate limiting.
+- `rate_limit_burst` (`VIXEL_RATE_LIMIT_BURST`, default `20`): token-bucket burst capacity.
+- `max_concurrent_per_client` (`VIXEL_MAX_CONCURRENT_PER_CLIENT`): maximum simultaneous in-flight `/px` and REST transform requests per client identity.
+- `trust_proxy_headers` (`VIXEL_TRUST_PROXY_HEADERS`, default `false`): keeps `X-Forwarded-For` and `X-Real-IP` untrusted by default so clients cannot spoof their IP. Enable only when `vixel-server` sits behind a trusted ingress/proxy that overwrites forwarding headers.
+
+**Client identity:** If an API key header (`X-API-Key`, `API-Key`, or `Authorization: Bearer`) is present, quotas are keyed by a `blake3` hash of that key; otherwise they are keyed by the trusted forwarded IP (if `trust_proxy_headers = true`) or the TCP peer IP.
+
+**Retry policy & exemptions:** Exceeded limits return `429 Too Many Requests` with `Retry-After: <seconds>` and `Cache-Control: no-store`. Clients should honor `Retry-After` (or exponential backoff with jitter). `/health`, `/healthz`, `/readyz`, `/metrics`, `/openapi.json`, and `/` are exempt from user quotas.
+
+**Recommended public starting values:** `VIXEL_RATE_LIMIT_RPS=20`, `VIXEL_RATE_LIMIT_BURST=40`, `VIXEL_MAX_CONCURRENT_PER_CLIENT=8` (tune up or down based on `workers` and CDN cache hit ratio).
+
 ## Configure and inspect the server
 
 Use `--config` or `-C` to load a custom TOML file. [Example configuration](../config.example.toml)
