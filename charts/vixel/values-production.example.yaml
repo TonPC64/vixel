@@ -1,0 +1,77 @@
+# Production-oriented Helm values profile for vixel-server.
+# Copy and customize for your cluster, then deploy with:
+#   helm upgrade --install vixel ./charts/vixel -f values-production.example.yaml
+
+replicaCount: 3
+
+image:
+  repository: ghcr.io/tonpc64/vixel
+  pullPolicy: IfNotPresent
+  # Pin an immutable release tag or digest (e.g. "0.10.0@sha256:<digest>"). Never use "latest".
+  tag: "0.10.0"
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    # cgroup v2 auto-tuning allocates ~25% L1 cache (256 MiB) + ~50% pixel budget (512 MiB),
+    # leaving ~25% headroom for runtime overhead and watermark decoding.
+    memory: 1Gi
+
+# Allow in-flight image transforms to drain cleanly on SIGTERM.
+terminationGracePeriodSeconds: 45
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 12
+  # CAVEAT: The chart HPA scales on CPU utilization only. Upstream fetch stalls or
+  # memory-heavy workloads with low CPU will not trigger CPU-based scale-out;
+  # monitor memory, latency, and vixel_rate_limited_total alongside CPU.
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+  scrapeTimeout: 5s
+  path: /metrics
+  labels: {}
+
+# Spread replicas across nodes to survive single-node maintenance or failure.
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: vixel
+          topologyKey: kubernetes.io/hostname
+
+env:
+  VIXEL_PORT: "8080"
+  VIXEL_LOG_FORMAT: "json"
+  VIXEL_SECURITY_MODE: "public"
+  VIXEL_AUTO_WEBP: "true"
+  VIXEL_DEFAULT_QUALITY: "82"
+  # Restrict outbound HTTP fetches to your origin domains.
+  VIXEL_ALLOWED_HOSTS: "cdn.example.com,*.cdn.example.com"
+  VIXEL_ALLOW_PRIVATE_IPS: "false"
+  # Per-client abuse controls (exempts /health, /healthz, /readyz, /metrics, /openapi.json).
+  VIXEL_RATE_LIMIT_RPS: "20"
+  VIXEL_RATE_LIMIT_BURST: "40"
+  VIXEL_MAX_CONCURRENT_PER_CLIENT: "8"
+  # Enable only when your Ingress/CDN strips and overwrites X-Forwarded-For / X-Real-IP.
+  VIXEL_TRUST_PROXY_HEADERS: "true"
+  # Optional: lock /px/... to named [presets] only.
+  # VIXEL_PRESETS_ONLY: "true"
+
+# Required in public mode: Secret must define VIXEL_HMAC_KEYS and VIXEL_API_KEYS
+# (and any S3/GCS/Azure credentials).
+envFromSecret: "vixel-prod-secrets"
