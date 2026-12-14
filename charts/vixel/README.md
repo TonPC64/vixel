@@ -20,10 +20,9 @@ Operational endpoints (`/health`, `/healthz`, `/readyz`, `/metrics`, and `/opena
 
 ## Install
 
+For production deployments, use [values-production.example.yaml](values-production.example.yaml) and follow the [Kubernetes Production Runbook](../../docs/runbook-kubernetes.md):
+
 ```sh
 helm install vixel ./charts/vixel \
-  --set envFromSecret=vixel-secrets \
-  --set env.VIXEL_ALLOWED_HOSTS='picsum.photos,*.picsum.photos' \
-  --set autoscaling.enabled=true \
-  --set podDisruptionBudget.enabled=true
+  -f ./charts/vixel/values-production.example.yaml
 ```

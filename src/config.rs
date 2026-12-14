@@ -1040,5 +1040,14 @@ api_keys = ["a1"]
             values.contains("VIXEL_SECURITY_MODE: \"public\""),
             "charts/vixel/values.yaml must set VIXEL_SECURITY_MODE: \"public\""
         );
+
+        let prod_values_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("charts/vixel/values-production.example.yaml");
+        let prod_values = fs::read_to_string(&prod_values_path)
+            .expect("read charts/vixel/values-production.example.yaml");
+        assert!(
+            prod_values.contains("VIXEL_SECURITY_MODE: \"public\""),
+            "charts/vixel/values-production.example.yaml must set VIXEL_SECURITY_MODE: \"public\""
+        );
     }
 }
