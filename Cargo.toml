@@ -3,7 +3,7 @@ name = "vixel"
 version = "0.10.0"
 default-run = "vixel"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 license = "MIT"
 description = "High-velocity, minimal-memory Pure-Rust HTTP image processor, signed proxy, and CLI"
 homepage = "https://tonpc64.github.io/vixel/"
@@ -83,10 +83,11 @@ ab_glyph = "0.2"
 
 # Caching & Storage (Pure Rust)
 moka = { version = "0.12", features = ["future"] }
-opendal = { version = "0.52", default-features = false, features = ["services-fs", "services-s3", "services-redis"] }
+opendal = { version = "0.60", default-features = false, features = ["auto-register-services", "services-fs", "services-s3", "services-redis", "http-transport-reqwest-rustls-no-provider", "executors-tokio", "reqsign-rustcrypto"] }
 
 # HTTP Source & Security
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 ipnet = "2"
 url = "2"
 globset = "0.4"

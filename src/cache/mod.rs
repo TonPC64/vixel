@@ -68,7 +68,7 @@ impl TieredCache {
                 std::fs::create_dir_all(&cfg.l2_cache.disk_dir)?;
                 let root_str = cfg.l2_cache.disk_dir.to_string_lossy().to_string();
                 let builder = services::Fs::default().root(&root_str);
-                let op = Operator::new(builder)?.finish();
+                let op = Operator::new(builder)?;
                 (Some(op), String::new())
             }
             L2Backend::Redis => {
@@ -80,7 +80,7 @@ impl TieredCache {
                 let builder = services::Redis::default()
                     .endpoint(endpoint)
                     .default_ttl(Duration::from_secs(cfg.l2_cache.ttl_secs.max(60)));
-                let op = Operator::new(builder)?.finish();
+                let op = Operator::new(builder)?;
                 (Some(op), "vixel:".to_string())
             }
             L2Backend::S3 => {

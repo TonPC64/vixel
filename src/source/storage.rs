@@ -108,8 +108,13 @@ impl GcsSource {
     }
 }
 
+fn ensure_rustls_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 #[cfg(feature = "gcs")]
 pub fn build_gcs_operator(cfg: &GcsConfig, bucket: &str) -> anyhow::Result<Operator> {
+    ensure_rustls_provider();
     let mut builder = services::Gcs::default().bucket(bucket);
     if let Some(ref ep) = cfg.endpoint {
         builder = builder.endpoint(ep);
@@ -120,7 +125,7 @@ pub fn build_gcs_operator(cfg: &GcsConfig, bucket: &str) -> anyhow::Result<Opera
     if let Some(ref root) = cfg.root {
         builder = builder.root(root);
     }
-    Ok(Operator::new(builder)?.finish())
+    Ok(Operator::new(builder)?)
 }
 
 #[cfg(feature = "azblob")]
@@ -167,6 +172,7 @@ impl AzblobSource {
 
 #[cfg(feature = "azblob")]
 pub fn build_azblob_operator(cfg: &AzblobConfig, container: &str) -> anyhow::Result<Operator> {
+    ensure_rustls_provider();
     let mut builder = services::Azblob::default().container(container);
     if let Some(ref ep) = cfg.endpoint {
         builder = builder.endpoint(ep);
@@ -183,10 +189,11 @@ pub fn build_azblob_operator(cfg: &AzblobConfig, container: &str) -> anyhow::Res
     if let Some(ref root) = cfg.root {
         builder = builder.root(root);
     }
-    Ok(Operator::new(builder)?.finish())
+    Ok(Operator::new(builder)?)
 }
 
 pub fn build_s3_operator(cfg: &S3Config, bucket: &str) -> anyhow::Result<Operator> {
+    ensure_rustls_provider();
     let mut builder = services::S3::default().bucket(bucket).region(&cfg.region);
 
     if let Some(ref ep) = cfg.endpoint {
@@ -202,7 +209,7 @@ pub fn build_s3_operator(cfg: &S3Config, bucket: &str) -> anyhow::Result<Operato
         builder = builder.root(root);
     }
 
-    let op = Operator::new(builder)?.finish();
+    let op = Operator::new(builder)?;
     Ok(op)
 }
 
