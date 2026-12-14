@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod negotiate;
 pub mod openapi;
+pub mod rate_limit;
 pub mod routes_proxy;
 pub mod routes_rest;
 pub mod routes_system;
@@ -13,6 +14,7 @@ use crate::engine::ops::{Operation, TransformRequest};
 use crate::engine::{ImageEngine, OverlayMap, watermark};
 use crate::error::AppError;
 use crate::server::auth::SecurityGuard;
+use crate::server::rate_limit::{RateLimiter, rate_limit_middleware};
 use crate::source::SourceResolver;
 use axum::{Router, extract::DefaultBodyLimit, routing::get};
 use metrics_exporter_prometheus::PrometheusHandle;
@@ -29,6 +31,7 @@ pub struct AppState {
     pub cache: TieredCache,
     pub watermark_cache: moka::future::Cache<String, Arc<PixelBuffer>>,
     pub security: SecurityGuard,
+    pub rate_limiter: RateLimiter,
     pub prom_handle: Option<PrometheusHandle>,
     pub started_at: Instant,
 }
@@ -43,6 +46,7 @@ impl AppState {
         let sources = SourceResolver::new(&config)?;
         let cache = TieredCache::new(&config)?;
         let security = SecurityGuard::new(&config);
+        let rate_limiter = RateLimiter::new(&config);
         let wm_cap = (config.l1_cache_bytes / 4).clamp(4 * 1024 * 1024, 32 * 1024 * 1024);
         let watermark_cache = moka::future::Cache::builder()
             .max_capacity(wm_cap)
@@ -58,6 +62,7 @@ impl AppState {
             cache,
             watermark_cache,
             security,
+            rate_limiter,
             prom_handle,
             started_at: Instant::now(),
         }))
@@ -162,14 +167,9 @@ impl AppState {
 pub fn build_router(state: Arc<AppState>) -> Router {
     let body_limit = state.config.max_src_bytes.saturating_add(1024 * 1024);
     let req_timeout = Duration::from_secs(state.config.http_timeout_secs.saturating_add(15));
+    let rate_limiter = state.rate_limiter.clone();
 
-    Router::new()
-        .route("/", get(routes_system::handle_root))
-        .route("/health", get(routes_system::handle_health))
-        .route("/healthz", get(routes_system::handle_healthz))
-        .route("/readyz", get(routes_system::handle_readyz))
-        .route("/metrics", get(routes_system::handle_metrics))
-        .route("/openapi.json", get(routes_system::handle_openapi))
+    let protected_routes = Router::new()
         // Signed & unsigned path proxy
         .route(
             "/px/{sig}/{options}/{*target}",
@@ -261,6 +261,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/watermarkimage",
             get(routes_rest::handle_watermark_image).post(routes_rest::handle_watermark_image),
         )
+        .route_layer(axum::middleware::from_fn_with_state(
+            rate_limiter,
+            rate_limit_middleware,
+        ));
+
+    Router::new()
+        .route("/", get(routes_system::handle_root))
+        .route("/health", get(routes_system::handle_health))
+        .route("/healthz", get(routes_system::handle_healthz))
+        .route("/readyz", get(routes_system::handle_readyz))
+        .route("/metrics", get(routes_system::handle_metrics))
+        .route("/openapi.json", get(routes_system::handle_openapi))
+        .merge(protected_routes)
         .layer(DefaultBodyLimit::max(body_limit))
         .layer(TimeoutLayer::with_status_code(
             http::StatusCode::GATEWAY_TIMEOUT,
@@ -312,9 +325,12 @@ pub async fn run_server(
         "vixel HTTP server listening"
     );
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     tracing::info!("vixel shut down cleanly");
     Ok(())
@@ -464,5 +480,72 @@ mod tests {
             .await
             .unwrap();
         assert_ne!(unsafe_px.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn test_rate_limit_enforced_with_retry_after_and_probes_exempt() {
+        let sys = SystemResources::detect();
+        let mut cfg = AppConfig::auto_tuned(&sys);
+        cfg.rate_limit_rps = Some(1);
+        cfg.rate_limit_burst = 2;
+        cfg.max_concurrent_per_client = Some(4);
+        cfg.trust_proxy_headers = false;
+
+        let app = build_router(AppState::new(cfg, sys, None).unwrap());
+
+        // Consume burst=2 on /info.
+        for _ in 0..2 {
+            let resp = app
+                .clone()
+                .oneshot(Request::builder().uri("/info").body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_ne!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+        }
+
+        // 3rd request (even with spoofed X-Forwarded-For!) is rejected with 429 + Retry-After.
+        let throttled = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/info")
+                    .header("x-forwarded-for", "203.0.113.99")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(throttled.headers().contains_key(http::header::RETRY_AFTER));
+        assert_eq!(
+            throttled
+                .headers()
+                .get(http::header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+
+        // /px is also rate-limited for the same client identity.
+        let throttled_px = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/px/unsafe/100x100/not-a-valid-source")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(throttled_px.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // Liveness/readiness probes and operational endpoints remain exempt.
+        for probe in ["/health", "/healthz", "/readyz", "/openapi.json"] {
+            let resp = app
+                .clone()
+                .oneshot(Request::builder().uri(probe).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "probe {probe} was throttled");
+        }
     }
 }

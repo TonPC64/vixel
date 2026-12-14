@@ -52,6 +52,12 @@ api_keys = []                    # API keys for REST endpoints (/resize, /pipeli
 allowed_hosts = []               # Glob patterns, e.g. ["picsum.photos", "*.picsum.photos"]
 allow_private_ips = false        # Blocks 127.0.0.0/8, RFC1918, 169.254.169.254 SSRF at DNS connect
 
+# Request Rate & Per-Client Concurrency Limits (exempts /health, /healthz, /readyz, /metrics, /openapi.json)
+# rate_limit_rps = 20            # Sustained requests/sec per client identity (API key or peer IP); unset = disabled
+rate_limit_burst = 20            # Token-bucket burst capacity when rate_limit_rps is enabled
+# max_concurrent_per_client = 8  # Max in-flight transform/proxy requests per client identity; unset = disabled
+trust_proxy_headers = false      # Keep false unless behind a trusted reverse proxy/ingress stripping X-Forwarded-For
+
 # Public deployment example (copy and fill secrets before exposing to the internet):
 # security_mode = "public"
 # hmac_keys = ["replace-with-32-byte-hex-hmac-key"]

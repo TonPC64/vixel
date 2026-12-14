@@ -37,6 +37,10 @@ pub struct AppConfig {
     pub api_keys: Vec<String>,
     pub allowed_hosts: Vec<String>,
     pub allow_private_ips: bool,
+    pub rate_limit_rps: Option<u32>,
+    pub rate_limit_burst: u32,
+    pub max_concurrent_per_client: Option<usize>,
+    pub trust_proxy_headers: bool,
 
     // Sources
     pub http_timeout_secs: u64,
@@ -232,6 +236,10 @@ impl AppConfig {
             api_keys: Vec::new(),
             allowed_hosts: Vec::new(),
             allow_private_ips: false,
+            rate_limit_rps: None,
+            rate_limit_burst: 20,
+            max_concurrent_per_client: None,
+            trust_proxy_headers: false,
             http_timeout_secs: 15,
             http_user_agent: format!("vixel/{}", env!("CARGO_PKG_VERSION")),
             fs_root: None,
@@ -358,6 +366,20 @@ impl AppConfig {
         if let Ok(v) = std::env::var("VIXEL_ALLOW_PRIVATE_IPS") {
             self.allow_private_ips =
                 matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(v) = std::env::var("VIXEL_RATE_LIMIT_RPS")
+            && let Ok(rps) = v.parse::<u32>()
+        {
+            self.rate_limit_rps = (rps > 0).then_some(rps);
+        }
+        parse_env_u32("VIXEL_RATE_LIMIT_BURST", &mut self.rate_limit_burst);
+        if let Ok(v) = std::env::var("VIXEL_MAX_CONCURRENT_PER_CLIENT")
+            && let Ok(max_c) = v.parse::<usize>()
+        {
+            self.max_concurrent_per_client = (max_c > 0).then_some(max_c);
+        }
+        if let Ok(v) = std::env::var("VIXEL_TRUST_PROXY_HEADERS") {
+            self.trust_proxy_headers = parse_bool_flag(&v);
         }
         if let Ok(v) = std::env::var("VIXEL_AUTO_WEBP") {
             self.auto_webp = matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
@@ -512,6 +534,9 @@ impl AppConfig {
         if self.l2_cache.backend == L2Backend::Redis && self.l2_cache.redis_url.is_none() {
             anyhow::bail!("l2_cache.backend = 'redis' requires l2_cache.redis_url");
         }
+        if self.rate_limit_rps.is_some_and(|r| r > 0) && self.rate_limit_burst == 0 {
+            anyhow::bail!("rate_limit_burst must be >= 1 when rate_limit_rps is enabled");
+        }
         if self.presets_only && self.presets.is_empty() {
             anyhow::bail!("presets_only = true requires at least one [presets] entry");
         }
@@ -616,6 +641,10 @@ mod tests {
         "VIXEL_API_KEYS",
         "VIXEL_ALLOWED_HOSTS",
         "VIXEL_ALLOW_PRIVATE_IPS",
+        "VIXEL_RATE_LIMIT_RPS",
+        "VIXEL_RATE_LIMIT_BURST",
+        "VIXEL_MAX_CONCURRENT_PER_CLIENT",
+        "VIXEL_TRUST_PROXY_HEADERS",
         "VIXEL_AUTO_WEBP",
         "VIXEL_AUTO_AVIF",
         "VIXEL_FS_ROOT",
