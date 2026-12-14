@@ -2,6 +2,21 @@
 
 Detailed release history for **`TonPC64/vixel`**, covering pure-Rust codec additions, API changes, memory/throughput improvements, and container releases. For step-by-step release instructions, see the [Publish & Release Guide](https://github.com/TonPC64/vixel/blob/main/docs/release.md).
 
+## v0.11.0 — Production Hardening & Deployment Readiness
+
+**Released:** `v0.11.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.11.0) · [PR #73](https://github.com/TonPC64/vixel/pull/73) · [PR #74](https://github.com/TonPC64/vixel/pull/74) · [PR #75](https://github.com/TonPC64/vixel/pull/75) · [PR #76](https://github.com/TonPC64/vixel/pull/76) · [PR #77](https://github.com/TonPC64/vixel/pull/77))
+
+### Highlights in v0.11.0
+- **Explicit Public Security Mode ([#67](https://github.com/TonPC64/vixel/issues/67))**: Added `security_mode` (`dev` | `public`, `VIXEL_SECURITY_MODE`). Default `dev` keeps local development convenient with startup warnings for unauthenticated routes, while `public` fails closed at `AppConfig::validate()` and in `SecurityGuard` unless `allow_unsigned = false`, `hmac_keys` is non-empty, and `api_keys` is non-empty.
+- **Per-Client Rate & Concurrency Limits ([#68](https://github.com/TonPC64/vixel/issues/68))**: Added bounded token-bucket rate limiting and RAII per-client concurrency limits (`rate_limit_rps`, `rate_limit_burst`, `max_concurrent_per_client`, `trust_proxy_headers` defaulting to `false`), returning `429 Too Many Requests` with `Retry-After` while exempting probes, `/metrics`, and `/openapi.json`.
+- **Zero-Ignore RustSec Dependency Audit ([#69](https://github.com/TonPC64/vixel/issues/69))**: Upgraded `opendal` to `0.60` (`http-transport-reqwest-rustls-no-provider` + `rustls`/`ring` + `reqsign-rustcrypto`), resolving `RUSTSEC-2023-0071` (`rsa`), `RUSTSEC-2026-0194`, and `RUSTSEC-2026-0195` (`quick-xml`), and removed all `--ignore` flags from `cargo audit` in CI.
+- **Container Memory Alignment ([#71](https://github.com/TonPC64/vixel/issues/71))**: Left `l1_cache_bytes` and `pixel_budget_bytes` unset in [config.example.toml](../config.example.toml) so cgroup v2 auto-tuning sizes them from the container memory limit (with tests validating against the Helm `512Mi` default).
+- **Production Helm Profile & Kubernetes Runbook ([#70](https://github.com/TonPC64/vixel/issues/70))**: Added [charts/vixel/values-production.example.yaml](../charts/vixel/values-production.example.yaml) and [docs/runbook-kubernetes.md](runbook-kubernetes.md) covering TLS, Ingress auth, `/metrics`/`/health`/`/openapi.json` isolation, CPU-only HPA caveats, immutable image pinning, staged rollout/rollback, and validation checklists.
+
+### Migration Notes (`v0.10.0` → `v0.11.0`)
+- **Helm Chart Default (`VIXEL_SECURITY_MODE="public"`):** [charts/vixel/values.yaml](../charts/vixel/values.yaml) now defaults to `VIXEL_SECURITY_MODE="public"`. Before deploying or upgrading, create a Secret with `VIXEL_HMAC_KEYS` and `VIXEL_API_KEYS` and pass `envFromSecret` (or explicitly set `env.VIXEL_SECURITY_MODE="dev"` for local/trusted testing).
+- **Rust MSRV:** `Cargo.toml` `rust-version` bumped from `1.88` to `1.95` due to `opendal 0.60`.
+
 ## v0.10.0 — Hardening, Fuzzing & Ecosystem DX
 
 **Released:** `v0.10.0` ([GitHub Release](https://github.com/TonPC64/vixel/releases/tag/v0.10.0) · [PR #58](https://github.com/TonPC64/vixel/pull/58) · [PR #61](https://github.com/TonPC64/vixel/pull/61) · [PR #62](https://github.com/TonPC64/vixel/pull/62) · [PR #63](https://github.com/TonPC64/vixel/pull/63) · [PR #64](https://github.com/TonPC64/vixel/pull/64))

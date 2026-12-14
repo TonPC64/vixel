@@ -7,8 +7,8 @@ replicaCount: 3
 image:
   repository: ghcr.io/tonpc64/vixel
   pullPolicy: IfNotPresent
-  # Pin an immutable release tag or digest (e.g. "0.10.0@sha256:<digest>"). Never use "latest".
-  tag: "0.10.0"
+  # Pin an immutable release tag or digest (e.g. "0.11.0@sha256:<digest>"). Never use "latest".
+  tag: "0.11.0"
 
 resources:
   requests:
